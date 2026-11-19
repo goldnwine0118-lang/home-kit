@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm run test:*)", "Bash(npm run build)", "Bash(npx tsc:*)",
+      "Bash(npm run dev)", "Bash(git add:*)", "Bash(git commit:*)",
+      "Read(src/**)", "Edit(src/**)", "Read(docs/**)", "Edit(docs/**)"
+    ],
+    "deny": [
+      "Read(node_modules/**)", "Read(dist/**)", "Read(**/*.lock)",
+      "Read(.env*)", "Bash(rm:*)"
+    ]
+  }
+}
