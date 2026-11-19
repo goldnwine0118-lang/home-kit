@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { PRESETS, type BrandId } from "../core/presets";
 import type { TransportConfig } from "../core/persist";
 import type { Device } from "../core/types";
@@ -150,7 +150,30 @@ function DeviceForm({ editing, onDone }: { editing?: Device; onDone: () => void 
   const [err, setErr] = useState<string>();
   const [found, setFound] = useState<{ entityId: string; name: string }[]>();
   const discoverHa = useStore((s) => s.discoverHa);
+  const [loadingHa, setLoadingHa] = useState(false);
+  const [haErr, setHaErr] = useState<string>();
   const kind = transports.find((x) => x.id === driverId)?.kind;
+
+  // Fill the dropdown from Home Assistant. The connection may still be coming up right after it was added, so retry a few times.
+  const loadEntities = useCallback(async () => {
+    setLoadingHa(true);
+    setHaErr(undefined);
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        setFound(await discoverHa(driverId));
+        setLoadingHa(false);
+        return;
+      } catch (e) {
+        if (attempt === 3) setHaErr(e instanceof Error ? e.message : String(e));
+        else await new Promise((r) => setTimeout(r, 800));
+      }
+    }
+    setLoadingHa(false);
+  }, [discoverHa, driverId]);
+  useEffect(() => {
+    if (kind === "ha") void loadEntities();
+    else setFound(undefined);
+  }, [kind, loadEntities]);
   const [heat, setHeat] = useState(!!editing?.heat);
   const preset = PRESETS[brand];
   const caps = preset.caps;
@@ -211,35 +234,37 @@ function DeviceForm({ editing, onDone }: { editing?: Device; onDone: () => void 
         </select>
       </label>
       {kind === "ha" && (
-        <div className="grid gap-2">
-          <button
-            type="button"
-            className={`${btn} bg-slate-800`}
-            onClick={() => {
-              setErr(undefined);
-              discoverHa(driverId).then(setFound, (e) => setErr(e instanceof Error ? e.message : String(e)));
-            }}
-          >
-            Find climate entities
-          </button>
-          {found && !found.length && <p className="text-xs text-slate-400">No climate entities found.</p>}
-          {found?.map((f) => (
-            <button
-              key={f.entityId}
-              type="button"
-              className={`${btn} bg-slate-900 text-left`}
-              onClick={() => {
+        <div className="grid gap-1">
+          <label className={label}>
+            Climate entity (from Home Assistant)
+            <select
+              className={input}
+              value={found?.some((f) => f.entityId === nativeId) ? nativeId : ""}
+              onChange={(e) => {
+                const f = found?.find((x) => x.entityId === e.target.value);
+                if (!f) return;
                 setNativeId(f.entityId);
                 if (!name.trim()) setName(f.name);
               }}
             >
-              {f.name} <span className="text-xs text-slate-400">{f.entityId}</span>
-            </button>
-          ))}
+              <option value="">{loadingHa ? "Loading…" : found?.length ? "(pick an entity)" : "(none found)"}</option>
+              {found?.map((f) => (
+                <option key={f.entityId} value={f.entityId}>
+                  {f.name} · {f.entityId}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className={`${btn} bg-slate-800`} onClick={() => void loadEntities()}>
+            Refresh list
+          </button>
+          {haErr && (
+            <p className="text-xs text-amber-300">Could not list entities: {haErr}. You can type the id below.</p>
+          )}
         </div>
       )}
       <label className={label}>
-        Device id on that connection
+        {kind === "ha" ? "Entity id (device address), e.g. climate.ac_kamar" : "Device id on that connection"}
         <input
           className={input}
           value={nativeId}
