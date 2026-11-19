@@ -35,7 +35,14 @@ export interface DeviceState {
 export type Command =
   | { kind: "power"; on: boolean }
   | { kind: "brightness"; value: number }
-  | { kind: "climate"; mode?: DeviceState["mode"]; targetTemp?: number; fan?: DeviceState["fan"]; swing?: DeviceState["swing"]; eco?: boolean }
+  | {
+      kind: "climate";
+      mode?: DeviceState["mode"];
+      targetTemp?: number;
+      fan?: DeviceState["fan"];
+      swing?: DeviceState["swing"];
+      eco?: boolean;
+    }
   | { kind: "ir"; code: string }; // raw/named IR code, ESP/Broadlink only
 
 export interface StateChange {

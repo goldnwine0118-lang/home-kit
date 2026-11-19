@@ -5,16 +5,22 @@ import { ShadowState } from "./state";
 /** Command -> optimistic shadow patch, so the UI reacts before the backend answers. */
 function predict(command: Command): Partial<DeviceState> {
   switch (command.kind) {
-    case "power": return { on: command.on };
-    case "brightness": return { on: command.value > 0, brightness: command.value };
+    case "power":
+      return { on: command.on };
+    case "brightness":
+      return { on: command.value > 0, brightness: command.value };
     case "climate": {
       const p: Partial<DeviceState> = {};
-      if (command.mode) { p.mode = command.mode; p.on = command.mode !== "off"; }
+      if (command.mode) {
+        p.mode = command.mode;
+        p.on = command.mode !== "off";
+      }
       if (command.targetTemp !== undefined) p.targetTemp = command.targetTemp;
       if (command.fan) p.fan = command.fan;
       return p;
     }
-    default: return {};
+    default:
+      return {};
   }
 }
 
@@ -69,7 +75,11 @@ export class Registry {
     const drv = d && this.drivers.get(d.driverId ?? d.driver);
     if (!d || !drv) return;
     if (drv.caps?.feedback === false) return; // IR: the driver only knows what we sent, keep the hydrated shadow
-    try { this.shadow.confirm(deviceId, await drv.getState(d)); } catch { /* keep last known */ }
+    try {
+      this.shadow.confirm(deviceId, await drv.getState(d));
+    } catch {
+      /* keep last known */
+    }
   }
 
   async stop() {

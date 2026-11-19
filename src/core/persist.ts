@@ -27,14 +27,35 @@ export const emptyState = (): Persisted => ({ version: 2, transports: [], device
 const MIGRATIONS: Record<number, (raw: any) => any> = {
   // v0 = the two legacy keys: { config: {driver:...}, schedules }
   0: (raw) => {
-    const out: any = { version: 1, transports: [], devices: [], schedules: Array.isArray(raw.schedules) ? raw.schedules : [] };
+    const out: any = {
+      version: 1,
+      transports: [],
+      devices: [],
+      schedules: Array.isArray(raw.schedules) ? raw.schedules : [],
+    };
     const c = raw.config;
     if (c?.driver === "mock") {
       out.transports.push({ id: "mock", kind: "mock" });
-      out.devices.push({ id: "mock:ac", name: "AC", type: "climate", driver: "mock", driverId: "mock", nativeId: "ac", brand: "generic" });
+      out.devices.push({
+        id: "mock:ac",
+        name: "AC",
+        type: "climate",
+        driver: "mock",
+        driverId: "mock",
+        nativeId: "ac",
+        brand: "generic",
+      });
     } else if (c?.driver === "esp") {
       out.transports.push({ id: "esp", kind: "esp", baseUrl: String(c.baseUrl ?? "") });
-      out.devices.push({ id: "esp:ac", name: "AC", type: "climate", driver: "esp", driverId: "esp", nativeId: "ac", brand: "generic" });
+      out.devices.push({
+        id: "esp:ac",
+        name: "AC",
+        type: "climate",
+        driver: "esp",
+        driverId: "esp",
+        nativeId: "ac",
+        brand: "generic",
+      });
     } else if (c?.driver === "ha") {
       // Old HA mode auto-discovered entities; they must now be added by hand.
       out.transports.push({ id: "ha", kind: "ha", url: String(c.url ?? ""), token: String(c.token ?? "") });
@@ -51,9 +72,21 @@ const MIGRATIONS: Record<number, (raw: any) => any> = {
       const c = sc?.command;
       let patch: Record<string, unknown> | undefined;
       if (c?.kind === "power") patch = { on: !!c.on };
-      else if (c?.kind === "climate") patch = Object.fromEntries(["mode", "targetTemp", "fan", "swing", "eco"].filter((k) => c[k] !== undefined).map((k) => [k, c[k]]));
+      else if (c?.kind === "climate")
+        patch = Object.fromEntries(
+          ["mode", "targetTemp", "fan", "swing", "eco"].filter((k) => c[k] !== undefined).map((k) => [k, c[k]]),
+        );
       if (!patch || !sc.deviceId || !sc.time) return []; // ir/unknown commands cannot be expressed as a patch
-      return [{ id: sc.id, deviceId: sc.deviceId, days: Array.isArray(sc.days) ? sc.days : [], time: sc.time, patch, enabled: sc.enabled !== false }];
+      return [
+        {
+          id: sc.id,
+          deviceId: sc.deviceId,
+          days: Array.isArray(sc.days) ? sc.days : [],
+          time: sc.time,
+          patch,
+          enabled: sc.enabled !== false,
+        },
+      ];
     }),
   }),
 };
@@ -78,7 +111,13 @@ export function migrate(raw: unknown): Persisted {
   };
 }
 
-const parse = (s: string | null): unknown => { try { return s ? JSON.parse(s) : undefined; } catch { return undefined; } };
+const parse = (s: string | null): unknown => {
+  try {
+    return s ? JSON.parse(s) : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 export function loadPersisted(kv: KV | undefined = safeLocal()): Persisted {
   if (!kv) return emptyState();
@@ -88,14 +127,28 @@ export function loadPersisted(kv: KV | undefined = safeLocal()): Persisted {
   if (config === undefined && schedules === undefined) return emptyState();
   const migrated = migrate({ config, schedules }); // no version => v0
   savePersisted(migrated, kv);
-  LEGACY_KEYS.forEach((k) => { try { kv.removeItem(k); } catch { /* ignore */ } });
+  LEGACY_KEYS.forEach((k) => {
+    try {
+      kv.removeItem(k);
+    } catch {
+      /* ignore */
+    }
+  });
   return migrated;
 }
 
 export function savePersisted(p: Persisted, kv: KV | undefined = safeLocal()) {
-  try { kv?.setItem(STORAGE_KEY, JSON.stringify(p)); } catch { /* quota/private mode */ }
+  try {
+    kv?.setItem(STORAGE_KEY, JSON.stringify(p));
+  } catch {
+    /* quota/private mode */
+  }
 }
 
 function safeLocal(): KV | undefined {
-  try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; }
+  try {
+    return typeof localStorage === "undefined" ? undefined : localStorage;
+  } catch {
+    return undefined;
+  }
 }

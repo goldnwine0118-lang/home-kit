@@ -38,7 +38,8 @@ const MIN = 60_000;
 export function dueSlot(rule: Rule, now: Date, maxAgeMs: number): Date | undefined {
   const [h, m] = rule.time.split(":").map(Number);
   if (h === undefined || m === undefined || Number.isNaN(h) || Number.isNaN(m)) return undefined;
-  for (let back = 0; back <= 1; back++) { // today, then yesterday (slot just before midnight)
+  for (let back = 0; back <= 1; back++) {
+    // today, then yesterday (slot just before midnight)
     const slot = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, h, m, 0, 0);
     if (rule.days.length && !rule.days.includes(slot.getDay())) continue;
     const age = now.getTime() - slot.getTime();
@@ -48,7 +49,8 @@ export function dueSlot(rule: Rule, now: Date, maxAgeMs: number): Date | undefin
 }
 
 const same = (state: DeviceState | undefined, patch: Partial<DeviceState>) =>
-  !!state && (Object.keys(patch) as (keyof DeviceState)[]).every((k) => patch[k] === undefined || state[k] === patch[k]);
+  !!state &&
+  (Object.keys(patch) as (keyof DeviceState)[]).every((k) => patch[k] === undefined || state[k] === patch[k]);
 
 export class Scheduler {
   private rules = new Map<string, Rule>();
@@ -56,7 +58,9 @@ export class Scheduler {
   private fired = new Map<string, number>();
   private timer?: ReturnType<typeof setInterval>;
   private queue: Promise<unknown> = Promise.resolve();
-  private onVisible = () => { if (typeof document !== "undefined" && document.visibilityState === "visible") void this.tick(); };
+  private onVisible = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "visible") void this.tick();
+  };
 
   constructor(private deps: SchedulerDeps) {}
 

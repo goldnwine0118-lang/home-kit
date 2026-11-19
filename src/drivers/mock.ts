@@ -23,7 +23,10 @@ export class MockDriver implements Driver {
   readonly id = "mock";
   caps: Capabilities = MOCK_CAPS;
 
-  constructor(private devices: Device[] = [], private opts: { latencyMs?: number } = {}) {
+  constructor(
+    private devices: Device[] = [],
+    private opts: { latencyMs?: number } = {},
+  ) {
     for (const d of devices) this.states.set(d.id, { on: false });
   }
 

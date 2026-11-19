@@ -18,14 +18,75 @@ const MODES: PresetCaps["modes"] = ["off", "cool", "heat", "dry", "fan", "auto"]
 const FANS: PresetCaps["fans"] = ["auto", "low", "medium", "high"];
 
 export const PRESETS = {
-  generic: { label: "Generic", caps: { temp: { min: 16, max: 30, step: 1 }, modes: MODES, fans: FANS, swings: [], eco: false } },
-  daikin: { label: "Daikin", protocol: "DAIKIN", caps: { temp: { min: 18, max: 30, step: 1 }, modes: MODES, fans: FANS, swings: ["off", "vertical", "horizontal", "both"], eco: false } },
-  panasonic: { label: "Panasonic", protocol: "PANASONIC_AC", caps: { temp: { min: 16, max: 30, step: 1 }, modes: MODES, fans: FANS, swings: ["off", "vertical", "horizontal", "both"], eco: true } },
-  gree: { label: "Gree", protocol: "GREE", caps: { temp: { min: 16, max: 30, step: 1 }, modes: MODES, fans: FANS, swings: ["off", "vertical", "horizontal", "both"], eco: false } },
-  lg: { label: "LG", protocol: "LG2", caps: { temp: { min: 16, max: 30, step: 1 }, modes: MODES, fans: FANS, swings: ["off", "vertical"], eco: false } },
-  sharp: { label: "Sharp", protocol: "SHARP_AC", caps: { temp: { min: 18, max: 30, step: 1 }, modes: MODES, fans: FANS, swings: ["off", "vertical"], eco: false } },
-  mitsubishi: { label: "Mitsubishi", protocol: "MITSUBISHI_AC", caps: { temp: { min: 16, max: 31, step: 0.5 }, modes: MODES, fans: FANS, swings: ["off", "vertical", "horizontal", "both"], eco: false } },
-  samsung: { label: "Samsung", protocol: "SAMSUNG_AC", caps: { temp: { min: 16, max: 30, step: 1 }, modes: MODES, fans: FANS, swings: ["off", "vertical", "horizontal", "both"], eco: false } },
+  generic: {
+    label: "Generic",
+    caps: { temp: { min: 16, max: 30, step: 1 }, modes: MODES, fans: FANS, swings: [], eco: false },
+  },
+  daikin: {
+    label: "Daikin",
+    protocol: "DAIKIN",
+    caps: {
+      temp: { min: 18, max: 30, step: 1 },
+      modes: MODES,
+      fans: FANS,
+      swings: ["off", "vertical", "horizontal", "both"],
+      eco: false,
+    },
+  },
+  panasonic: {
+    label: "Panasonic",
+    protocol: "PANASONIC_AC",
+    caps: {
+      temp: { min: 16, max: 30, step: 1 },
+      modes: MODES,
+      fans: FANS,
+      swings: ["off", "vertical", "horizontal", "both"],
+      eco: true,
+    },
+  },
+  gree: {
+    label: "Gree",
+    protocol: "GREE",
+    caps: {
+      temp: { min: 16, max: 30, step: 1 },
+      modes: MODES,
+      fans: FANS,
+      swings: ["off", "vertical", "horizontal", "both"],
+      eco: false,
+    },
+  },
+  lg: {
+    label: "LG",
+    protocol: "LG2",
+    caps: { temp: { min: 16, max: 30, step: 1 }, modes: MODES, fans: FANS, swings: ["off", "vertical"], eco: false },
+  },
+  sharp: {
+    label: "Sharp",
+    protocol: "SHARP_AC",
+    caps: { temp: { min: 18, max: 30, step: 1 }, modes: MODES, fans: FANS, swings: ["off", "vertical"], eco: false },
+  },
+  mitsubishi: {
+    label: "Mitsubishi",
+    protocol: "MITSUBISHI_AC",
+    caps: {
+      temp: { min: 16, max: 31, step: 0.5 },
+      modes: MODES,
+      fans: FANS,
+      swings: ["off", "vertical", "horizontal", "both"],
+      eco: false,
+    },
+  },
+  samsung: {
+    label: "Samsung",
+    protocol: "SAMSUNG_AC",
+    caps: {
+      temp: { min: 16, max: 30, step: 1 },
+      modes: MODES,
+      fans: FANS,
+      swings: ["off", "vertical", "horizontal", "both"],
+      eco: false,
+    },
+  },
 } as const satisfies Record<string, Preset>;
 
 export type BrandId = keyof typeof PRESETS;

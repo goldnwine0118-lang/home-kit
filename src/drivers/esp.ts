@@ -1,6 +1,14 @@
 import { DEFAULT_CAPS, mergeState } from "../core/state";
 import { PRESETS, type Preset } from "../core/presets";
-import { Emitter, UnsupportedCommandError, type Command, type Device, type DeviceState, type Driver, type StateChange } from "../core/types";
+import {
+  Emitter,
+  UnsupportedCommandError,
+  type Command,
+  type Device,
+  type DeviceState,
+  type Driver,
+  type StateChange,
+} from "../core/types";
 
 export interface EspConfig {
   /** e.g. http://ac-bridge.local */
@@ -31,7 +39,9 @@ export class EspDriver implements Driver {
   }
 
   /** Bound: calling the global fetch with `this` = the driver throws "Illegal invocation" in browsers. */
-  private get f(): typeof fetch { return this.cfg.fetchImpl ?? globalThis.fetch.bind(globalThis); }
+  private get f(): typeof fetch {
+    return this.cfg.fetchImpl ?? globalThis.fetch.bind(globalThis);
+  }
 
   private async http(path: string, init?: RequestInit): Promise<any> {
     const ctl = new AbortController();
@@ -52,7 +62,9 @@ export class EspDriver implements Driver {
     for (const d of this.devices) this.states.set(d.id, { ...seed });
   }
   async disconnect() {}
-  async listDevices() { return [...this.devices]; }
+  async listDevices() {
+    return [...this.devices];
+  }
 
   /** Read = last known (shadow) state; IR has nothing to read back. */
   async getState(device: Device): Promise<DeviceState> {
@@ -63,9 +75,16 @@ export class EspDriver implements Driver {
     const cur = this.states.get(device.id) ?? {};
     let patch: Partial<DeviceState>;
     switch (command.kind) {
-      case "power": patch = { on: command.on }; break;
-      case "climate": { const { kind: _k, ...p } = command; patch = p; break; }
-      default: throw new UnsupportedCommandError(this.kind, command);
+      case "power":
+        patch = { on: command.on };
+        break;
+      case "climate": {
+        const { kind: _k, ...p } = command;
+        patch = p;
+        break;
+      }
+      default:
+        throw new UnsupportedCommandError(this.kind, command);
     }
     const next = mergeState(this.caps, cur, patch);
     // IR frames carry the whole state. Powering on with no usable mode falls back to cool.
@@ -78,14 +97,23 @@ export class EspDriver implements Driver {
     await this.http("/ac", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ protocol, power: on, mode, temp: next.targetTemp ?? 24, fan: next.fan ?? "auto", swing: next.swing ?? "off" }),
+      body: JSON.stringify({
+        protocol,
+        power: on,
+        mode,
+        temp: next.targetTemp ?? 24,
+        fan: next.fan ?? "auto",
+        swing: next.swing ?? "off",
+      }),
     });
     const stored: DeviceState = { ...next, on, mode: on ? mode : "off" };
     this.states.set(device.id, stored);
     return { ...stored };
   }
 
-  subscribe(l: (c: StateChange) => void) { return this.emitter.on(l); }
+  subscribe(l: (c: StateChange) => void) {
+    return this.emitter.on(l);
+  }
 
   private fromBridge(s: any): DeviceState {
     const power = !!s?.power;

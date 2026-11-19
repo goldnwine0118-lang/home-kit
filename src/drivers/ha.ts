@@ -1,7 +1,12 @@
 import { loadPersisted } from "../core/persist";
 import {
-  Emitter, UnsupportedCommandError,
-  type Command, type Device, type DeviceState, type Driver, type StateChange,
+  Emitter,
+  UnsupportedCommandError,
+  type Command,
+  type Device,
+  type DeviceState,
+  type Driver,
+  type StateChange,
 } from "../core/types";
 
 export interface HaConfig {
@@ -27,13 +32,34 @@ type Mode = NonNullable<DeviceState["mode"]>;
 type Fan = NonNullable<DeviceState["fan"]>;
 type Swing = NonNullable<DeviceState["swing"]>;
 
-const HVAC_IN: Record<string, Mode> = { off: "off", cool: "cool", heat: "heat", dry: "dry", fan_only: "fan", fan: "fan", auto: "auto", heat_cool: "auto" };
+const HVAC_IN: Record<string, Mode> = {
+  off: "off",
+  cool: "cool",
+  heat: "heat",
+  dry: "dry",
+  fan_only: "fan",
+  fan: "fan",
+  auto: "auto",
+  heat_cool: "auto",
+};
 /** Preferred HA names per app mode, in order; the first one the entity supports wins. */
-const HVAC_OUT: Record<Mode, string[]> = { off: ["off"], cool: ["cool"], heat: ["heat"], dry: ["dry"], fan: ["fan_only", "fan"], auto: ["auto", "heat_cool"] };
+const HVAC_OUT: Record<Mode, string[]> = {
+  off: ["off"],
+  cool: ["cool"],
+  heat: ["heat"],
+  dry: ["dry"],
+  fan: ["fan_only", "fan"],
+  auto: ["auto", "heat_cool"],
+};
 const FAN_IN: Record<string, Fan> = { auto: "auto", low: "low", medium: "medium", mid: "medium", high: "high" };
 const FAN_OUT: Record<Fan, string[]> = { auto: ["auto"], low: ["low"], medium: ["medium", "mid"], high: ["high"] };
 const SWING_IN: Record<string, Swing> = { off: "off", vertical: "vertical", horizontal: "horizontal", both: "both" };
-const SWING_OUT: Record<Swing, string[]> = { off: ["off"], vertical: ["vertical"], horizontal: ["horizontal"], both: ["both"] };
+const SWING_OUT: Record<Swing, string[]> = {
+  off: ["off"],
+  vertical: ["vertical"],
+  horizontal: ["horizontal"],
+  both: ["both"],
+};
 
 const lower = (v: unknown) => (typeof v === "string" ? v.toLowerCase() : "");
 
@@ -48,7 +74,11 @@ function pick(supported: unknown, candidates: string[]): string | undefined {
   return undefined;
 }
 
-interface HaEntity { entity_id: string; state: string; attributes: Record<string, any> }
+interface HaEntity {
+  entity_id: string;
+  state: string;
+  attributes: Record<string, any>;
+}
 
 const OPEN = 1;
 
@@ -104,10 +134,17 @@ export class HaDriver implements Driver {
   private open() {
     const WS = this.cfg.WebSocketImpl ?? WebSocket;
     let ws: WebSocket;
-    try { ws = new WS(this.cfg.url); } catch (e) { this.onClosed(undefined, e instanceof Error ? e : new Error(String(e))); return; }
+    try {
+      ws = new WS(this.cfg.url);
+    } catch (e) {
+      this.onClosed(undefined, e instanceof Error ? e : new Error(String(e)));
+      return;
+    }
     this.ws = ws;
     ws.onmessage = (ev) => this.onMessage(ws, JSON.parse(String(ev.data)));
-    ws.onerror = () => { /* onclose follows */ };
+    ws.onerror = () => {
+      /* onclose follows */
+    };
     ws.onclose = () => this.onClosed(ws);
   }
 
@@ -143,7 +180,10 @@ export class HaDriver implements Driver {
         this.attempt = 0;
         this.cache.clear();
         this.subId = this.nextId;
-        this.request({ type: "subscribe_entities", ...(this.cfg.entityIds?.length ? { entity_ids: this.cfg.entityIds } : {}) }).then(
+        this.request({
+          type: "subscribe_entities",
+          ...(this.cfg.entityIds?.length ? { entity_ids: this.cfg.entityIds } : {}),
+        }).then(
           () => this.settleFirst(),
           (e) => this.settleFirst(e),
         );
@@ -248,7 +288,11 @@ export class HaDriver implements Driver {
         // Every field is independent: one the entity can't express is skipped, not an error.
         if (command.mode) {
           const m = pick(attrs.hvac_modes, HVAC_OUT[command.mode]);
-          if (m) { await call("climate", "set_hvac_mode", { hvac_mode: m }); applied.mode = command.mode; applied.on = command.mode !== "off"; }
+          if (m) {
+            await call("climate", "set_hvac_mode", { hvac_mode: m });
+            applied.mode = command.mode;
+            applied.on = command.mode !== "off";
+          }
         }
         if (command.targetTemp !== undefined && Number.isFinite(command.targetTemp)) {
           await call("climate", "set_temperature", { temperature: command.targetTemp });
@@ -256,11 +300,17 @@ export class HaDriver implements Driver {
         }
         if (command.fan) {
           const f = pick(attrs.fan_modes, FAN_OUT[command.fan]);
-          if (f) { await call("climate", "set_fan_mode", { fan_mode: f }); applied.fan = command.fan; }
+          if (f) {
+            await call("climate", "set_fan_mode", { fan_mode: f });
+            applied.fan = command.fan;
+          }
         }
         if (command.swing) {
           const s = pick(attrs.swing_modes, SWING_OUT[command.swing]);
-          if (s) { await call("climate", "set_swing_mode", { swing_mode: s }); applied.swing = command.swing; }
+          if (s) {
+            await call("climate", "set_swing_mode", { swing_mode: s });
+            applied.swing = command.swing;
+          }
         }
         break;
       }

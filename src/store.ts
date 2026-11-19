@@ -14,9 +14,12 @@ export const SEND_DEBOUNCE_MS = 400;
 
 export function buildDriver(t: TransportConfig, devices: Device[]): Driver {
   switch (t.kind) {
-    case "ha": return new HaDriver({ url: t.url, token: t.token, entityIds: devices.map((d) => d.nativeId) });
-    case "esp": return new EspDriver({ baseUrl: t.baseUrl, devices });
-    default: return new MockDriver(devices);
+    case "ha":
+      return new HaDriver({ url: t.url, token: t.token, entityIds: devices.map((d) => d.nativeId) });
+    case "esp":
+      return new EspDriver({ baseUrl: t.baseUrl, devices });
+    default:
+      return new MockDriver(devices);
   }
 }
 
@@ -32,7 +35,10 @@ const capsCache = new Map<string, Capabilities>();
 let toastSeq = 0;
 let listening = false;
 
-export interface Toast { id: number; text: string }
+export interface Toast {
+  id: number;
+  text: string;
+}
 
 interface AppState {
   transports: TransportConfig[];
@@ -77,7 +83,10 @@ export const useStore = create<AppState>((set, get) => {
   const flush = async (id: string) => {
     const q = queued.get(id);
     if (!q || !registry) return;
-    if (!get().online) { deferred.add(id); return; } // keep the patch; sent when we are back online
+    if (!get().online) {
+      deferred.add(id);
+      return;
+    } // keep the patch; sent when we are back online
     deferred.delete(id);
     queued.delete(id);
     set((s) => ({ pending: { ...s.pending, [id]: true } }));
@@ -116,7 +125,14 @@ export const useStore = create<AppState>((set, get) => {
     confirmed.clear();
     const storage = typeof indexedDB !== "undefined" ? new IndexedDbStorage() : new MemoryStorage();
     const reg = (registry = new Registry(new ShadowState(storage)));
-    for (const t of transports) reg.register(buildDriver(t, devices.filter((d) => (d.driverId ?? d.driver) === t.id)), t.id);
+    for (const t of transports)
+      reg.register(
+        buildDriver(
+          t,
+          devices.filter((d) => (d.driverId ?? d.driver) === t.id),
+        ),
+        t.id,
+      );
     for (const d of devices) reg.addDevice(d);
     // Mirror backend/pushed state, except while the user has an unsent patch.
     reg.shadow.subscribe((id, entry) => {
@@ -174,9 +190,12 @@ export const useStore = create<AppState>((set, get) => {
 
     saveTransport(t, previousId) {
       if (!t.id.trim()) return "Connection id is required";
-      if (t.id !== previousId && get().transports.some((x) => x.id === t.id)) return `Connection "${t.id}" already exists`;
+      if (t.id !== previousId && get().transports.some((x) => x.id === t.id))
+        return `Connection "${t.id}" already exists`;
       const rest = get().transports.filter((x) => x.id !== (previousId ?? t.id));
-      const devices = get().devices.map((d) => ((d.driverId ?? d.driver) === (previousId ?? t.id) ? { ...d, driver: t.kind, driverId: t.id } : d));
+      const devices = get().devices.map((d) =>
+        (d.driverId ?? d.driver) === (previousId ?? t.id) ? { ...d, driver: t.kind, driverId: t.id } : d,
+      );
       set({ transports: [...rest, t], devices });
       void persistAndRebuild();
     },
@@ -196,8 +215,11 @@ export const useStore = create<AppState>((set, get) => {
       const devices = exists ? get().devices.map((x) => (x.id === old ? d : x)) : [...get().devices, d];
       // keep rules and scenes pointing at the device if its id changed
       const rules = get().rules.map((r) => (r.deviceId === old ? { ...r, deviceId: d.id } : r));
-      const scenes = get().scenes.map((sc) => ({ ...sc, steps: sc.steps.map((st) => (st.deviceId === old ? { ...st, deviceId: d.id } : st)) }));
-      set({ devices, rules, scenes, activeId: get().activeId === old ? d.id : get().activeId ?? d.id });
+      const scenes = get().scenes.map((sc) => ({
+        ...sc,
+        steps: sc.steps.map((st) => (st.deviceId === old ? { ...st, deviceId: d.id } : st)),
+      }));
+      set({ devices, rules, scenes, activeId: get().activeId === old ? d.id : (get().activeId ?? d.id) });
       void persistAndRebuild();
     },
 
@@ -229,7 +251,10 @@ export const useStore = create<AppState>((set, get) => {
       const caps = get().capsFor(id);
       const cur = get().states[id] ?? {};
       // Optimistic: UI updates immediately (clamped/validated by mergeState).
-      set((s) => ({ states: { ...s.states, [id]: mergeState(caps, cur, patch) }, pending: { ...s.pending, [id]: true } }));
+      set((s) => ({
+        states: { ...s.states, [id]: mergeState(caps, cur, patch) },
+        pending: { ...s.pending, [id]: true },
+      }));
       const prev = queued.get(id);
       if (prev) clearTimeout(prev.timer);
       const merged = { ...prev?.patch, ...patch };
@@ -254,7 +279,11 @@ export const useStore = create<AppState>((set, get) => {
     },
 
     async allOff() {
-      await get().runScene({ id: "all-off", name: "All off", steps: get().devices.map((d) => ({ deviceId: d.id, patch: { on: false } })) });
+      await get().runScene({
+        id: "all-off",
+        name: "All off",
+        steps: get().devices.map((d) => ({ deviceId: d.id, patch: { on: false } })),
+      });
     },
 
     toast(text) {

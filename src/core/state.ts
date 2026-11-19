@@ -61,7 +61,10 @@ export class MemoryStorage implements StorageDriver {
 
 /** Minimal IndexedDB driver (browser only). */
 export class IndexedDbStorage implements StorageDriver {
-  constructor(private dbName = "home-kit", private store = "shadow") {}
+  constructor(
+    private dbName = "home-kit",
+    private store = "shadow",
+  ) {}
   private open(): Promise<IDBDatabase> {
     return new Promise((res, rej) => {
       const r = indexedDB.open(this.dbName, 1);
@@ -77,7 +80,10 @@ export class IndexedDbStorage implements StorageDriver {
       const req = db.transaction(this.store).objectStore(this.store).openCursor();
       req.onsuccess = () => {
         const c = req.result;
-        if (c) { out[String(c.key)] = c.value; c.continue(); } else res(out);
+        if (c) {
+          out[String(c.key)] = c.value;
+          c.continue();
+        } else res(out);
       };
       req.onerror = () => rej(req.error);
     });

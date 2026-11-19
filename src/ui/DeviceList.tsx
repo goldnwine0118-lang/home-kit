@@ -2,7 +2,8 @@ import { PRESETS, type BrandId } from "../core/presets";
 import type { Device } from "../core/types";
 import { useStore } from "../store";
 
-const chip = (on: boolean) => `min-h-12 rounded-xl px-4 text-sm ${on ? "bg-sky-500 text-white" : "bg-slate-800 text-slate-300"}`;
+const chip = (on: boolean) =>
+  `min-h-12 rounded-xl px-4 text-sm ${on ? "bg-sky-500 text-white" : "bg-slate-800 text-slate-300"}`;
 
 /**
  * Default: chip picker for the Remote screen (hidden with a single device).
@@ -21,7 +22,11 @@ export function DeviceList({ manage = false, onEdit }: { manage?: boolean; onEdi
       <ul className="mb-3 flex flex-wrap gap-2">
         {devices.map((d) => (
           <li key={d.id}>
-            <button onClick={() => setActive(d.id)} aria-pressed={d.id === activeId} className={chip(d.id === activeId)}>
+            <button
+              onClick={() => setActive(d.id)}
+              aria-pressed={d.id === activeId}
+              className={chip(d.id === activeId)}
+            >
               {d.name} {states[d.id]?.on ? "●" : "○"}
             </button>
           </li>
@@ -41,7 +46,9 @@ export function DeviceList({ manage = false, onEdit }: { manage?: boolean; onEdi
               {PRESETS[d.brand as BrandId]?.label ?? "Generic"} · {d.driverId ?? d.driver} · {d.nativeId}
             </p>
           </div>
-          <button className="min-h-12 min-w-12 rounded-xl bg-slate-800 px-3 text-sm" onClick={() => onEdit?.(d)}>Edit</button>
+          <button className="min-h-12 min-w-12 rounded-xl bg-slate-800 px-3 text-sm" onClick={() => onEdit?.(d)}>
+            Edit
+          </button>
           <button
             className="min-h-12 min-w-12 rounded-xl bg-red-500/20 px-3 text-sm text-red-300"
             aria-label={`Delete ${d.name}`}
