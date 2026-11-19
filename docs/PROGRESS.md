@@ -1,4 +1,10 @@
 # Progress
+## Plan status (F-ids from docs/PLAN.md)
+- [~] **F1** Core + drivers + tests: PARTIAL. Code and 30 unit tests done (Registry, state, scheduler, persist, mock/HA/ESP drivers against fakes); `HaDriver`/`EspDriver` never run against real Home Assistant or hardware (see F6).
+- [x] **F3** Firmware: written (`firmware/esp32/main.cpp` + `platformio.ini`; `firmware/esphome/ac-bridge.yaml`). Neither has been compiled or flashed; the YAML only parses.
+- [x] **F4** PWA: manifest, placeholder SVG icons, shell-only service worker, install prompt, offline banner + queued commands. Checked in Chromium (offline reload works); iOS needs a PNG icon.
+- [ ] F2, F5, F6 not marked here.
+
 ## Done
 - Core: types (+Capabilities, optional sleep), pure mergeState/normalizeState/statesEqual, shadow state, registry (get by id), scheduler; drivers mock (150ms latency, feedback)/ha/esp. 12 tests pass (state.test: mergeState, registry.test: the rest).
 - Setup: CRUD for connections (transport + driverId) and devices (brand preset from core/presets.ts); persisted at localStorage "ac-remote:v1" with versioned migrations (legacy keys migrate to v1).
