@@ -1,5 +1,5 @@
 import type { Driver } from "./types";
-import type { DriverKind, Command, Device, DeviceState } from "./types";
+import type { Command, Device, DeviceState } from "./types";
 import { ShadowState } from "./state";
 
 /** Command -> optimistic shadow patch, so the UI reacts before the backend answers. */
@@ -20,14 +20,19 @@ function predict(command: Command): Partial<DeviceState> {
 
 /** The single entry point the PWA talks to. Routes by device.driver. */
 export class Registry {
-  private drivers = new Map<DriverKind, Driver>();
+  private drivers = new Map<string, Driver>();
   private devices = new Map<string, Device>();
 
   constructor(public readonly shadow = new ShadowState()) {}
 
   register(driver: Driver) {
-    this.drivers.set(driver.kind, driver);
+    this.drivers.set(driver.id ?? driver.kind, driver);
     driver.subscribe((c) => this.shadow.ingest(c));
+  }
+
+  /** Look up a registered driver by id (defaults to its kind). */
+  get(id: string): Driver | undefined {
+    return this.drivers.get(id);
   }
 
   async start() {

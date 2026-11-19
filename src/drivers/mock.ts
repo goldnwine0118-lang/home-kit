@@ -1,5 +1,16 @@
 import { Emitter, UnsupportedCommandError, type Driver } from "../core/types";
-import type { Command, Device, DeviceState, StateChange } from "../core/types";
+import type { Capabilities, Command, Device, DeviceState, StateChange } from "../core/types";
+import { mergeState } from "../core/state";
+
+export const MOCK_CAPS: Capabilities = {
+  temp: { min: 16, max: 30, step: 0.5 },
+  modes: ["off", "cool", "heat", "dry", "fan", "auto"],
+  fans: ["auto", "low", "medium", "high"],
+  swings: ["off", "vertical", "horizontal", "both"],
+  eco: false,
+  feedback: true,
+};
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** In-memory backend for dev/test; no hardware needed. */
 export class MockDriver implements Driver {
@@ -9,7 +20,10 @@ export class MockDriver implements Driver {
   /** Set to simulate flaky hardware in tests. */
   failNext = false;
 
-  constructor(private devices: Device[] = []) {
+  readonly id = "mock";
+  caps: Capabilities = MOCK_CAPS;
+
+  constructor(private devices: Device[] = [], private opts: { latencyMs?: number } = {}) {
     for (const d of devices) this.states.set(d.id, { on: false });
   }
 
@@ -23,6 +37,7 @@ export class MockDriver implements Driver {
   }
 
   async send(device: Device, command: Command) {
+    await sleep(this.opts.latencyMs ?? 150);
     if (this.failNext) {
       this.failNext = false;
       throw new Error("mock: simulated failure");
@@ -36,15 +51,11 @@ export class MockDriver implements Driver {
       case "brightness":
         next = { ...cur, on: command.value > 0, brightness: command.value };
         break;
-      case "climate":
-        next = {
-          ...cur,
-          mode: command.mode ?? cur.mode,
-          targetTemp: command.targetTemp ?? cur.targetTemp,
-          fan: command.fan ?? cur.fan,
-          on: command.mode ? command.mode !== "off" : cur.on,
-        };
+      case "climate": {
+        const { kind: _k, ...patch } = command;
+        next = mergeState(this.caps, cur, patch);
         break;
+      }
       default:
         throw new UnsupportedCommandError(this.kind, command);
     }

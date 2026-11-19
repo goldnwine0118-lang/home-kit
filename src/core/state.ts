@@ -1,4 +1,31 @@
-import type { DeviceState, StateChange } from "../core/types";
+import type { Capabilities, DeviceState, StateChange } from "./types";
+
+const round = (n: number) => Math.round(n * 1000) / 1000;
+
+/**
+ * Pure: apply `patch` to `cur` under `caps`.
+ * - temp is snapped to caps.temp.step (from min) and clamped to [min,max]
+ * - mode/fan/swing not in caps are ignored (current value kept); eco ignored if unsupported
+ * - on:false never touches targetTemp (setpoint survives power off)
+ */
+export function mergeState(caps: Capabilities, cur: DeviceState, patch: Partial<DeviceState>): DeviceState {
+  const next: DeviceState = { ...cur };
+  if (patch.on !== undefined) next.on = patch.on;
+  if (patch.mode !== undefined && caps.modes.includes(patch.mode)) {
+    next.mode = patch.mode;
+    next.on = patch.mode !== "off";
+  }
+  if (patch.fan !== undefined && caps.fans.includes(patch.fan)) next.fan = patch.fan;
+  if (patch.swing !== undefined && caps.swings.includes(patch.swing)) next.swing = patch.swing;
+  if (patch.eco !== undefined && caps.eco) next.eco = patch.eco;
+  if (patch.targetTemp !== undefined && Number.isFinite(patch.targetTemp)) {
+    const { min, max, step } = caps.temp;
+    const snapped = min + Math.round((patch.targetTemp - min) / step) * step;
+    next.targetTemp = round(Math.min(max, Math.max(min, snapped)));
+  }
+  if (patch.currentTemp !== undefined) next.currentTemp = patch.currentTemp;
+  return next;
+}
 
 /** Persistence backend: swap IndexedDB (browser), SQLite, or memory. */
 export interface StorageDriver {

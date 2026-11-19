@@ -22,6 +22,8 @@ export interface DeviceState {
   targetTemp?: number;
   currentTemp?: number;
   fan?: "auto" | "low" | "medium" | "high";
+  swing?: "off" | "vertical" | "horizontal" | "both";
+  eco?: boolean;
   /** Anything not (yet) modelled. */
   raw?: Record<string, unknown>;
 }
@@ -29,7 +31,7 @@ export interface DeviceState {
 export type Command =
   | { kind: "power"; on: boolean }
   | { kind: "brightness"; value: number }
-  | { kind: "climate"; mode?: DeviceState["mode"]; targetTemp?: number; fan?: DeviceState["fan"] }
+  | { kind: "climate"; mode?: DeviceState["mode"]; targetTemp?: number; fan?: DeviceState["fan"]; swing?: DeviceState["swing"]; eco?: boolean }
   | { kind: "ir"; code: string }; // raw/named IR code, ESP/Broadlink only
 
 export interface StateChange {
@@ -42,7 +44,19 @@ export interface StateChange {
 export type Unsubscribe = () => void;
 
 /** Every backend implements this; the UI never talks to a vendor directly. */
+export interface Capabilities {
+  temp: { min: number; max: number; step: number };
+  modes: NonNullable<DeviceState["mode"]>[];
+  fans: NonNullable<DeviceState["fan"]>[];
+  swings: NonNullable<DeviceState["swing"]>[];
+  eco: boolean;
+  /** true if the device reports its real state back after a command. */
+  feedback: boolean;
+}
+
 export interface Driver {
+  /** Registry key; defaults to `kind` when omitted. */
+  readonly id?: string;
   readonly kind: DriverKind;
   connect(): Promise<void>;
   disconnect(): Promise<void>;

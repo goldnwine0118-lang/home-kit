@@ -1,6 +1,6 @@
 # Progress
 ## Done
-- Core: types, shadow state, registry, scheduler; drivers mock/ha/esp. 6 unit tests pass.
+- Core: types (+Capabilities), pure mergeState, shadow state, registry (get by id), scheduler; drivers mock (150ms latency, feedback)/ha/esp. 12 tests pass (state.test: mergeState, registry.test: the rest).
 - UI scaffold (Setup, DeviceList, Remote, Schedule) + store.
 - ESPHome firmware draft.
 ## Unverified / open
