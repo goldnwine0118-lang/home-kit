@@ -1,3 +1,4 @@
+import { DEFAULT_CAPS } from "../core/state";
 import { Emitter, UnsupportedCommandError, type Command, type Device, type DeviceState, type Driver, type StateChange } from "../core/types";
 
 export interface EspConfig {
@@ -23,6 +24,8 @@ const FAN_OUT: Record<string, string> = { auto: "AUTO", low: "LOW", medium: "MED
  */
 export class EspDriver implements Driver {
   readonly kind = "esp" as const;
+  /** IR transmit only: the AC never confirms what it received. */
+  readonly caps = { ...DEFAULT_CAPS, feedback: false };
   private emitter = new Emitter();
   private timer?: ReturnType<typeof setInterval>;
   private devices: Device[];

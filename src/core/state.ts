@@ -1,5 +1,14 @@
 import type { Capabilities, DeviceState, StateChange } from "./types";
 
+export const DEFAULT_CAPS: Capabilities = {
+  temp: { min: 16, max: 30, step: 1 },
+  modes: ["off", "cool", "heat", "dry", "fan", "auto"],
+  fans: ["auto", "low", "medium", "high"],
+  swings: [],
+  eco: false,
+  feedback: true,
+};
+
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
 /**

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { store, type SetupConfig } from "../store";
+import { useStore, type SetupConfig } from "../store";
 
 export function Setup() {
   const [driver, setDriver] = useState<SetupConfig["driver"]>("mock");
@@ -8,7 +8,7 @@ export function Setup() {
   const [baseUrl, setBaseUrl] = useState("http://ac-bridge.local");
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    void store.configure(driver === "ha" ? { driver, url, token } : driver === "esp" ? { driver, baseUrl } : { driver });
+    void useStore.getState().configure(driver === "ha" ? { driver, url, token } : driver === "esp" ? { driver, baseUrl } : { driver });
   };
   return (
     <form onSubmit={submit} style={{ maxWidth: 480, margin: "0 auto", padding: 16, display: "grid", gap: 8, fontFamily: "system-ui" }}>

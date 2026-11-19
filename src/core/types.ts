@@ -58,6 +58,8 @@ export interface Driver {
   /** Registry key; defaults to `kind` when omitted. */
   readonly id?: string;
   readonly kind: DriverKind;
+  /** Device capabilities; the store falls back to DEFAULT_CAPS when absent. */
+  readonly caps?: Capabilities;
   connect(): Promise<void>;
   disconnect(): Promise<void>;
   listDevices(): Promise<Device[]>;
