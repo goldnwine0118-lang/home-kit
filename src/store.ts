@@ -1,33 +1,22 @@
 import { create } from "zustand";
 import { Registry } from "./core/registry";
 import { Scheduler, type Schedule } from "./core/scheduler";
-import { DEFAULT_CAPS, IndexedDbStorage, MemoryStorage, ShadowState, mergeState } from "./core/state";
+import { IndexedDbStorage, MemoryStorage, ShadowState, mergeState } from "./core/state";
 import { MockDriver } from "./drivers/mock";
 import { HaDriver } from "./drivers/ha";
 import { EspDriver } from "./drivers/esp";
+import { PRESETS, type BrandId } from "./core/presets";
+import { loadPersisted, savePersisted, type TransportConfig } from "./core/persist";
 import type { Capabilities, Command, Device, DeviceState, Driver } from "./core/types";
-
-export type SetupConfig =
-  | { driver: "mock" }
-  | { driver: "ha"; url: string; token: string }
-  | { driver: "esp"; baseUrl: string };
 
 /** IR must not be spammed: coalesce rapid taps into one send. */
 export const SEND_DEBOUNCE_MS = 400;
 
-const CFG_KEY = "ac-remote:config";
-const SCHED_KEY = "ac-remote:schedules";
-const read = <T,>(k: string): T | undefined => {
-  try { const v = localStorage.getItem(k); return v ? (JSON.parse(v) as T) : undefined; } catch { return undefined; }
-};
-const write = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } };
-
-export function buildDriver(cfg: SetupConfig): Driver {
-  switch (cfg.driver) {
-    case "ha": return new HaDriver({ url: cfg.url, token: cfg.token });
-    case "esp": return new EspDriver({ baseUrl: cfg.baseUrl, pollMs: 5000 });
-    default:
-      return new MockDriver([{ id: "mock:ac", name: "Living room AC", type: "climate", driver: "mock", nativeId: "ac" }]);
+export function buildDriver(t: TransportConfig, devices: Device[]): Driver {
+  switch (t.kind) {
+    case "ha": return new HaDriver({ url: t.url, token: t.token });
+    case "esp": return new EspDriver({ baseUrl: t.baseUrl, climateIds: devices.map((d) => d.nativeId), pollMs: 5000 });
+    default: return new MockDriver(devices);
   }
 }
 
@@ -37,6 +26,7 @@ let scheduler: Scheduler | undefined;
 const queued = new Map<string, { patch: Partial<DeviceState>; timer: ReturnType<typeof setTimeout> }>();
 /** Last state the backend confirmed; rollback target. */
 const confirmed = new Map<string, DeviceState>();
+const capsCache = new Map<string, Capabilities>();
 
 function toCommands(patch: Partial<DeviceState>): Command[] {
   const { on, ...rest } = patch;
@@ -49,7 +39,7 @@ function toCommands(patch: Partial<DeviceState>): Command[] {
 }
 
 interface AppState {
-  config?: SetupConfig;
+  transports: TransportConfig[];
   devices: Device[];
   activeId?: string;
   states: Record<string, DeviceState>;
@@ -57,13 +47,16 @@ interface AppState {
   error?: string;
   schedules: Schedule[];
   init(): Promise<void>;
-  configure(config: SetupConfig, persist?: boolean): Promise<void>;
+  /** CRUD. Each returns an error message, or undefined on success. */
+  saveTransport(t: TransportConfig, previousId?: string): string | undefined;
+  removeTransport(id: string): string | undefined;
+  saveDevice(d: Device, previousId?: string): string | undefined;
+  removeDevice(id: string): void;
   setActive(id: string): void;
   /** Optimistic update of the active device; one debounced send; rollback on error. */
   send(patch: Partial<DeviceState>): void;
   capsFor(id?: string): Capabilities;
   saveSchedules(s: Schedule[]): void;
-  reset(): void;
 }
 
 export const useStore = create<AppState>((set, get) => {
@@ -88,56 +81,103 @@ export const useStore = create<AppState>((set, get) => {
     }
   };
 
+  let epoch = 0;
+  /** Persist current config, then (re)connect everything from it. */
+  const persistAndRebuild = async () => {
+    const { transports, devices, schedules } = get();
+    savePersisted({ version: 1, transports, devices, schedules });
+    const mine = ++epoch;
+    await registry?.stop();
+    scheduler?.stop();
+    queued.forEach((q) => clearTimeout(q.timer));
+    queued.clear();
+    confirmed.clear();
+    const storage = typeof indexedDB !== "undefined" ? new IndexedDbStorage() : new MemoryStorage();
+    const reg = (registry = new Registry(new ShadowState(storage)));
+    for (const t of transports) reg.register(buildDriver(t, devices.filter((d) => (d.driverId ?? d.driver) === t.id)), t.id);
+    for (const d of devices) reg.addDevice(d);
+    // Mirror backend/pushed state, except while the user has an unsent patch.
+    reg.shadow.subscribe((id, entry) => {
+      if (queued.has(id)) return;
+      if (!entry.pending) confirmed.set(id, entry.state);
+      set((s) => ({ states: { ...s.states, [id]: entry.state } }));
+    });
+    scheduler = new Scheduler(reg, undefined, (sc, e) => set({ error: `Schedule ${sc.id}: ${String(e)}` }));
+    schedules.forEach((sc) => scheduler!.upsert(sc));
+    const errors = await reg.start({ discover: false });
+    if (mine !== epoch) return; // a newer rebuild superseded this one
+    await Promise.all(devices.map((d) => reg.refresh(d.id)));
+    scheduler.start();
+    const states: Record<string, DeviceState> = {};
+    for (const d of devices) {
+      const st = reg.shadow.get(d.id)?.state ?? {};
+      states[d.id] = st;
+      confirmed.set(d.id, st);
+    }
+    const activeId = devices.some((d) => d.id === get().activeId) ? get().activeId : devices[0]?.id;
+    set({ states, activeId, error: errors.length ? errors.map((e) => e.message).join("; ") : undefined });
+  };
+
+  const dupDevice = (d: Device, previousId?: string) =>
+    d.id !== previousId && get().devices.some((x) => x.id === d.id) ? `Device "${d.id}" already exists` : undefined;
+
   return {
+    transports: [],
     devices: [],
     states: {},
     pending: {},
-    schedules: read<Schedule[]>(SCHED_KEY) ?? [],
+    schedules: [],
 
     async init() {
-      const config = read<SetupConfig>(CFG_KEY);
-      if (config) await get().configure(config, false);
+      const p = loadPersisted();
+      set({ transports: p.transports, devices: p.devices, schedules: p.schedules });
+      await persistAndRebuild();
     },
 
-    async configure(config, persist = true) {
-      await registry?.stop();
-      scheduler?.stop();
-      queued.forEach((q) => clearTimeout(q.timer));
-      queued.clear();
-      confirmed.clear();
-      if (persist) write(CFG_KEY, config);
-      const storage = typeof indexedDB !== "undefined" ? new IndexedDbStorage() : new MemoryStorage();
-      const reg = (registry = new Registry(new ShadowState(storage)));
-      reg.register(buildDriver(config));
-      // Mirror backend/pushed state, except while the user has an unsent patch.
-      reg.shadow.subscribe((id, entry) => {
-        if (queued.has(id)) return;
-        if (!entry.pending) confirmed.set(id, entry.state);
-        set((s) => ({ states: { ...s.states, [id]: entry.state } }));
-      });
-      scheduler = new Scheduler(reg, undefined, (sc, e) => set({ error: `Schedule ${sc.id}: ${String(e)}` }));
-      get().schedules.forEach((sc) => scheduler!.upsert(sc));
-      try {
-        await reg.start();
-        scheduler.start();
-        const devices = reg.list();
-        const states: Record<string, DeviceState> = {};
-        for (const d of devices) {
-          const st = reg.shadow.get(d.id)?.state ?? {};
-          states[d.id] = st;
-          confirmed.set(d.id, st);
-        }
-        set({ config, devices, states, activeId: devices[0]?.id, error: undefined });
-      } catch (e) {
-        set({ config, devices: [], states: {}, activeId: undefined, error: String(e) });
-      }
+    saveTransport(t, previousId) {
+      if (!t.id.trim()) return "Connection id is required";
+      if (t.id !== previousId && get().transports.some((x) => x.id === t.id)) return `Connection "${t.id}" already exists`;
+      const rest = get().transports.filter((x) => x.id !== (previousId ?? t.id));
+      const devices = get().devices.map((d) => ((d.driverId ?? d.driver) === (previousId ?? t.id) ? { ...d, driver: t.kind, driverId: t.id } : d));
+      set({ transports: [...rest, t], devices });
+      void persistAndRebuild();
+    },
+
+    removeTransport(id) {
+      if (get().devices.some((d) => (d.driverId ?? d.driver) === id)) return "Remove its devices first";
+      set({ transports: get().transports.filter((t) => t.id !== id) });
+      void persistAndRebuild();
+    },
+
+    saveDevice(d, previousId) {
+      const err = dupDevice(d, previousId);
+      if (err) return err;
+      if (!d.name.trim() || !d.nativeId.trim()) return "Name and device id are required";
+      const old = previousId ?? d.id;
+      const exists = get().devices.some((x) => x.id === old);
+      const devices = exists ? get().devices.map((x) => (x.id === old ? d : x)) : [...get().devices, d];
+      // keep schedules pointing at the device if its id changed
+      const schedules = get().schedules.map((sc) => (sc.deviceId === old ? { ...sc, deviceId: d.id } : sc));
+      set({ devices, schedules, activeId: get().activeId === old ? d.id : get().activeId ?? d.id });
+      void persistAndRebuild();
+    },
+
+    removeDevice(id) {
+      set({ devices: get().devices.filter((d) => d.id !== id), schedules: get().schedules.filter((sc) => sc.deviceId !== id) });
+      void persistAndRebuild();
     },
 
     setActive: (id) => set({ activeId: id }),
 
     capsFor(id) {
       const dev = get().devices.find((d) => d.id === id);
-      return (dev && registry?.get(dev.driver)?.caps) || DEFAULT_CAPS;
+      const base = PRESETS[(dev?.brand as BrandId) ?? "generic"] ?? PRESETS.generic;
+      const feedback = registry?.get(dev?.driverId ?? dev?.driver ?? "")?.caps?.feedback ?? true;
+      // Stable identity per (brand, feedback): selectors that return this must not see a new object each call.
+      const key = `${dev?.brand ?? "generic"}|${feedback}`;
+      let caps = capsCache.get(key);
+      if (!caps) capsCache.set(key, (caps = { ...base.caps, feedback }));
+      return caps;
     },
 
     send(patch) {
@@ -154,15 +194,11 @@ export const useStore = create<AppState>((set, get) => {
     },
 
     saveSchedules(schedules) {
-      write(SCHED_KEY, schedules);
+      set({ schedules });
+      const { transports, devices } = get();
+      savePersisted({ version: 1, transports, devices, schedules });
       schedules.forEach((s) => scheduler?.upsert(s));
       scheduler?.list().filter((s) => !schedules.some((x) => x.id === s.id)).forEach((s) => scheduler!.remove(s.id));
-      set({ schedules });
-    },
-
-    reset() {
-      try { localStorage.removeItem(CFG_KEY); } catch { /* ignore */ }
-      set({ config: undefined, devices: [], states: {}, activeId: undefined });
     },
   };
 });

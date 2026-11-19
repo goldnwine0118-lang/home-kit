@@ -25,8 +25,9 @@ export class Registry {
 
   constructor(public readonly shadow = new ShadowState()) {}
 
-  register(driver: Driver) {
-    this.drivers.set(driver.id ?? driver.kind, driver);
+  /** `id` names this connection; devices point at it via `device.driverId`. */
+  register(driver: Driver, id = driver.id ?? driver.kind) {
+    this.drivers.set(id, driver);
     driver.subscribe((c) => this.shadow.ingest(c));
   }
 
@@ -35,14 +36,36 @@ export class Registry {
     return this.drivers.get(id);
   }
 
-  async start() {
+  /** Declare a device explicitly (config-driven) instead of discovering it. */
+  addDevice(device: Device) {
+    this.devices.set(device.id, device);
+  }
+
+  /**
+   * Connect every driver; a failing one does not stop the others (errors are returned).
+   * `discover:false` skips listDevices() so only addDevice()'d devices exist.
+   */
+  async start({ discover = true } = {}): Promise<Error[]> {
     await this.shadow.hydrate();
-    await Promise.all(
-      [...this.drivers.values()].map(async (a) => {
-        await a.connect();
-        for (const d of await a.listDevices()) this.devices.set(d.id, d);
+    const res = await Promise.allSettled(
+      [...this.drivers.entries()].map(async ([id, a]) => {
+        try {
+          await a.connect();
+          if (discover) for (const d of await a.listDevices()) this.devices.set(d.id, d);
+        } catch (e) {
+          throw new Error(`${id}: ${e instanceof Error ? e.message : String(e)}`);
+        }
       }),
     );
+    return res.flatMap((r) => (r.status === "rejected" ? [r.reason as Error] : []));
+  }
+
+  /** Pull the backend's current state into the shadow (no-op if unreachable). */
+  async refresh(deviceId: string) {
+    const d = this.devices.get(deviceId);
+    const drv = d && this.drivers.get(d.driverId ?? d.driver);
+    if (!d || !drv) return;
+    try { this.shadow.confirm(deviceId, await drv.getState(d)); } catch { /* keep last known */ }
   }
 
   async stop() {
@@ -56,8 +79,9 @@ export class Registry {
   async send(deviceId: string, command: Command): Promise<DeviceState> {
     const device = this.devices.get(deviceId);
     if (!device) throw new Error(`Unknown device: ${deviceId}`);
-    const driver = this.drivers.get(device.driver);
-    if (!driver) throw new Error(`No driver registered for "${device.driver}"`);
+    const key = device.driverId ?? device.driver;
+    const driver = this.drivers.get(key);
+    if (!driver) throw new Error(`No driver registered for "${key}"`);
 
     const rollback = this.shadow.applyOptimistic(deviceId, predict(command));
     try {

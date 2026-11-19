@@ -1,0 +1,85 @@
+import type { Device } from "./types";
+import type { Schedule } from "./scheduler";
+
+export const STORAGE_KEY = "ac-remote:v1";
+export const CURRENT_VERSION = 1;
+const LEGACY_KEYS = ["ac-remote:config", "ac-remote:schedules"] as const;
+
+/** One named connection to a backend; devices reference it by `id` (their driverId). */
+export type TransportConfig =
+  | { id: string; kind: "mock" }
+  | { id: string; kind: "ha"; url: string; token: string }
+  | { id: string; kind: "esp"; baseUrl: string };
+
+export interface PersistedV1 {
+  version: 1;
+  transports: TransportConfig[];
+  devices: Device[];
+  schedules: Schedule[];
+}
+
+type KV = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+export const emptyState = (): PersistedV1 => ({ version: 1, transports: [], devices: [], schedules: [] });
+
+/** MIGRATIONS[n] upgrades a version-n blob to n+1. Add one per schema change. */
+const MIGRATIONS: Record<number, (raw: any) => any> = {
+  // v0 = the two legacy keys: { config: {driver:...}, schedules }
+  0: (raw) => {
+    const out = emptyState();
+    out.schedules = Array.isArray(raw.schedules) ? raw.schedules : [];
+    const c = raw.config;
+    if (c?.driver === "mock") {
+      out.transports.push({ id: "mock", kind: "mock" });
+      out.devices.push({ id: "mock:ac", name: "AC", type: "climate", driver: "mock", driverId: "mock", nativeId: "ac", brand: "generic" });
+    } else if (c?.driver === "esp") {
+      out.transports.push({ id: "esp", kind: "esp", baseUrl: String(c.baseUrl ?? "") });
+      out.devices.push({ id: "esp:ac", name: "AC", type: "climate", driver: "esp", driverId: "esp", nativeId: "ac", brand: "generic" });
+    } else if (c?.driver === "ha") {
+      // Old HA mode auto-discovered entities; they must now be added by hand.
+      out.transports.push({ id: "ha", kind: "ha", url: String(c.url ?? ""), token: String(c.token ?? "") });
+    }
+    return out;
+  },
+};
+
+/** Pure: any stored blob -> current schema. Unknown/future/corrupt -> empty. */
+export function migrate(raw: unknown): PersistedV1 {
+  if (!raw || typeof raw !== "object") return emptyState();
+  let cur: any = raw;
+  let v = typeof cur.version === "number" ? cur.version : 0;
+  if (v > CURRENT_VERSION) return emptyState();
+  while (v < CURRENT_VERSION) {
+    cur = MIGRATIONS[v]!(cur);
+    v++;
+  }
+  const s = cur as PersistedV1;
+  return {
+    version: 1,
+    transports: Array.isArray(s.transports) ? s.transports : [],
+    devices: Array.isArray(s.devices) ? s.devices : [],
+    schedules: Array.isArray(s.schedules) ? s.schedules : [],
+  };
+}
+
+const parse = (s: string | null): unknown => { try { return s ? JSON.parse(s) : undefined; } catch { return undefined; } };
+
+export function loadPersisted(kv: KV | undefined = safeLocal()): PersistedV1 {
+  if (!kv) return emptyState();
+  const current = parse(kv.getItem(STORAGE_KEY));
+  if (current) return migrate(current);
+  const [config, schedules] = LEGACY_KEYS.map((k) => parse(kv.getItem(k)));
+  if (config === undefined && schedules === undefined) return emptyState();
+  const migrated = migrate({ config, schedules }); // no version => v0
+  savePersisted(migrated, kv);
+  LEGACY_KEYS.forEach((k) => { try { kv.removeItem(k); } catch { /* ignore */ } });
+  return migrated;
+}
+
+export function savePersisted(p: PersistedV1, kv: KV | undefined = safeLocal()) {
+  try { kv?.setItem(STORAGE_KEY, JSON.stringify(p)); } catch { /* quota/private mode */ }
+}
+
+function safeLocal(): KV | undefined {
+  try { return typeof localStorage === "undefined" ? undefined : localStorage; } catch { return undefined; }
+}

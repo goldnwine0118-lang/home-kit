@@ -9,6 +9,10 @@ export interface Device {
   name: string;
   type: DeviceType;
   driver: DriverKind;
+  /** Which registered driver instance (transport connection) serves it; defaults to `driver`. */
+  driverId?: string;
+  /** Preset id from core/presets.ts, used to pick Capabilities. */
+  brand?: string;
   /** Adapter-specific handle (HA entity_id, ESP route name, ...). */
   nativeId: string;
   room?: string;
