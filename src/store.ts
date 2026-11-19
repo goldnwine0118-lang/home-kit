@@ -14,7 +14,7 @@ export const SEND_DEBOUNCE_MS = 400;
 
 export function buildDriver(t: TransportConfig, devices: Device[]): Driver {
   switch (t.kind) {
-    case "ha": return new HaDriver({ url: t.url, token: t.token });
+    case "ha": return new HaDriver({ url: t.url, token: t.token, entityIds: devices.map((d) => d.nativeId) });
     case "esp": return new EspDriver({ baseUrl: t.baseUrl, climateIds: devices.map((d) => d.nativeId), pollMs: 5000 });
     default: return new MockDriver(devices);
   }
