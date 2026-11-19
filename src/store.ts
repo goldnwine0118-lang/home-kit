@@ -238,10 +238,15 @@ export const useStore = create<AppState>((set, get) => {
       const dev = get().devices.find((d) => d.id === id);
       const base = PRESETS[(dev?.brand as BrandId) ?? "generic"] ?? PRESETS.generic;
       const feedback = registry?.get(dev?.driverId ?? dev?.driver ?? "")?.caps?.feedback ?? true;
-      // Stable identity per (brand, feedback): selectors that return this must not see a new object each call.
-      const key = `${dev?.brand ?? "generic"}|${feedback}`;
+      // Stable identity per (brand, feedback, heat): selectors that return this must not see a new object each call.
+      const heat = !!dev?.heat;
+      const key = `${dev?.brand ?? "generic"}|${feedback}|${heat}`;
       let caps = capsCache.get(key);
-      if (!caps) capsCache.set(key, (caps = { ...base.caps, feedback }));
+      if (!caps) {
+        const modes =
+          heat && !base.caps.modes.includes("heat") ? [...base.caps.modes, "heat" as const] : base.caps.modes;
+        capsCache.set(key, (caps = { ...base.caps, modes, feedback }));
+      }
       return caps;
     },
 

@@ -13,6 +13,8 @@ export interface Device {
   driverId?: string;
   /** Preset id from core/presets.ts, used to pick Capabilities. */
   brand?: string;
+  /** Reverse-cycle unit: adds "heat" to the preset's (cooling-only) modes. */
+  heat?: boolean;
   /** Adapter-specific handle (HA entity_id, ESP route name, ...). */
   nativeId: string;
   room?: string;

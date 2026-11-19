@@ -146,7 +146,9 @@ function DeviceForm({ editing, onDone }: { editing?: Device; onDone: () => void 
   const [nativeId, setNativeId] = useState(editing?.nativeId ?? "");
   const [err, setErr] = useState<string>();
   const kind = transports.find((x) => x.id === driverId)?.kind;
-  const caps = PRESETS[brand].caps;
+  const [heat, setHeat] = useState(!!editing?.heat);
+  const preset = PRESETS[brand];
+  const caps = preset.caps;
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -159,6 +161,7 @@ function DeviceForm({ editing, onDone }: { editing?: Device; onDone: () => void 
       driverId,
       nativeId: nativeId.trim(),
       brand,
+      ...(heat ? { heat: true } : {}),
     };
     const r = saveDevice(d, editing?.id);
     setErr(r);
@@ -184,8 +187,14 @@ function DeviceForm({ editing, onDone }: { editing?: Device; onDone: () => void 
       </label>
       <p className="-mt-1 text-xs text-slate-400">
         {caps.temp.min}–{caps.temp.max}° step {caps.temp.step} · swing{" "}
-        {caps.swings.length ? caps.swings.join("/") : "none"} · eco {caps.eco ? "yes" : "no"}
+        {caps.swings.length ? caps.swings.join("/") : "none"} · eco {caps.eco ? "yes" : "no"} · IR {preset.protocol}
       </p>
+      {preset.note && <p className="-mt-2 text-xs text-slate-500">{preset.note}</p>}
+      {preset.esphome && <p className="-mt-2 text-xs text-slate-500">ESPHome: platform {preset.esphome}</p>}
+      <label className="flex min-h-12 items-center gap-3 text-sm text-slate-300">
+        <input type="checkbox" className="h-5 w-5" checked={heat} onChange={(e) => setHeat(e.target.checked)} />
+        Reverse-cycle (has heat mode)
+      </label>
       <label className={label}>
         Driver id (connection)
         <select className={input} value={driverId} onChange={(e) => setDriverId(e.target.value)}>

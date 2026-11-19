@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { Rule, Scene } from "../core/scheduler";
 import type { DeviceState } from "../core/types";
+import { uid } from "../core/id";
 import { useStore } from "../store";
 
 type Mode = NonNullable<DeviceState["mode"]>;
@@ -183,9 +184,7 @@ function RuleSection() {
         <button
           className={`${btn} bg-sky-500 text-white disabled:opacity-40`}
           disabled={!dev || !time || !Object.keys(patch).length}
-          onClick={() =>
-            saveRules([...rules, { id: crypto.randomUUID(), deviceId: dev, days, time, patch, enabled: true }])
-          }
+          onClick={() => saveRules([...rules, { id: uid(), deviceId: dev, days, time, patch, enabled: true }])}
         >
           Add rule
         </button>
@@ -276,7 +275,7 @@ function SceneSection() {
           className={`${btn} bg-sky-500 text-white disabled:opacity-40`}
           disabled={!name.trim() || !steps.length}
           onClick={() => {
-            saveScenes([...scenes, { id: crypto.randomUUID(), name: name.trim(), steps }]);
+            saveScenes([...scenes, { id: uid(), name: name.trim(), steps }]);
             setName("");
             setSteps([]);
           }}

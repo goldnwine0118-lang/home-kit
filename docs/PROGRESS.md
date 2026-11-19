@@ -14,6 +14,6 @@
 - Offline queue only covers UI taps; schedule/scene sends while offline fail with a toast. Icons are SVG only (iOS needs PNG apple-touch-icon).
 - Schedule "last fired" is in memory: a reload within 5 min can refire a slot (harmless unless you changed state manually since).
 - `HaDriver` untested against a real HA (subscribe_entities `entity_ids` filter and diff format from docs only); firmware YAML never compiled; `EspDriver` untested on hardware (ESPHome web_server climate REST + CORS).
-- HA devices must be added by hand (entity id); no discovery UI. Brand presets are approximate, not verified per model.
+- HA devices must be added by hand (entity id); no discovery UI. Brand presets (cooling-only by default; per-device "reverse-cycle" adds heat) are approximate, not verified per model; eco/sleep caps are data only, nothing sends them yet; quiet/turbo fan levels are not modelled.
 - Scheduler only fires while the app is open (a PWA cannot run in the background).
 - UI smoke-tested in Chromium with the mock driver only (connect, power, temp, mode, add schedule); HA/ESP paths not exercised in the UI.
