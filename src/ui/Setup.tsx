@@ -104,7 +104,10 @@ function TransportForm() {
                 onChange={(e) => setT({ ...t, token: e.target.value })}
               />
             </label>
-            <small className="text-slate-400">Stored only in this browser's localStorage.</small>
+            <small className="text-slate-400">
+              Create it in Home Assistant: your profile name (bottom left) → Security → Long-lived access tokens →
+              Create. Stored only in this browser's localStorage.
+            </small>
           </>
         )}
         {err && (
