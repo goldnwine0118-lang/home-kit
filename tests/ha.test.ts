@@ -8,19 +8,32 @@ class FakeWS {
   onmessage?: (e: { data: string }) => void;
   onclose?: () => void;
   onerror?: () => void;
-  constructor(public url: string) { FakeWS.instances.push(this); }
+  constructor(public url: string) {
+    FakeWS.instances.push(this);
+  }
   send(d: string) {
     const m = JSON.parse(d);
     this.sent.push(m);
-    if (m.type === "call_service") queueMicrotask(() => this.recv({ id: m.id, type: "result", success: true, result: null }));
+    if (m.type === "call_service")
+      queueMicrotask(() => this.recv({ id: m.id, type: "result", success: true, result: null }));
   }
-  close() { this.onclose?.(); }
-  recv(m: unknown) { this.onmessage?.({ data: JSON.stringify(m) }); }
+  close() {
+    this.onclose?.();
+  }
+  recv(m: unknown) {
+    this.onmessage?.({ data: JSON.stringify(m) });
+  }
 }
 
 const make = (extra = {}) => {
   FakeWS.instances = [];
-  return new HaDriver({ url: "ws://ha", token: "T", entityIds: ["climate.ac"], WebSocketImpl: FakeWS as any, ...extra });
+  return new HaDriver({
+    url: "ws://ha",
+    token: "T",
+    entityIds: ["climate.ac"],
+    WebSocketImpl: FakeWS as any,
+    ...extra,
+  });
 };
 const last = () => FakeWS.instances.at(-1)!;
 /** Run the auth + subscribe handshake on a socket; returns the subscription id. */
@@ -33,7 +46,19 @@ function handshake(ws: FakeWS) {
   ws.recv({ id: sub.id, type: "result", success: true });
   return sub.id as number;
 }
-const entity = { s: "heat_cool", a: { friendly_name: "AC", temperature: 24, current_temperature: 27, fan_mode: "Mid", swing_mode: "weird", hvac_modes: ["off", "heat_cool", "cool"], fan_modes: ["Auto", "Mid", "High"], swing_modes: ["off", "vertical"] } };
+const entity = {
+  s: "heat_cool",
+  a: {
+    friendly_name: "AC",
+    temperature: 24,
+    current_temperature: 27,
+    fan_mode: "Mid",
+    swing_mode: "weird",
+    hvac_modes: ["off", "heat_cool", "cool"],
+    fan_modes: ["Auto", "Mid", "High"],
+    swing_modes: ["off", "vertical"],
+  },
+};
 
 afterEach(() => vi.useRealTimers());
 
@@ -52,7 +77,11 @@ describe("HaDriver", () => {
 
     const seen: any[] = [];
     d.subscribe((c) => seen.push(c));
-    last().recv({ id: subId, type: "event", event: { c: { "climate.ac": { "+": { s: "off", a: { temperature: 26 } } } } } });
+    last().recv({
+      id: subId,
+      type: "event",
+      event: { c: { "climate.ac": { "+": { s: "off", a: { temperature: 26 } } } } },
+    });
     expect(seen[0]).toMatchObject({ deviceId: "ha:climate.ac", state: { on: false, mode: "off", targetTemp: 26 } });
   });
 
@@ -64,7 +93,9 @@ describe("HaDriver", () => {
     last().recv({ id: subId, type: "event", event: { a: { "climate.ac": entity } } });
     const [dev] = await d.listDevices();
     const out = await d.send(dev!, { kind: "climate", mode: "auto", targetTemp: 22, fan: "medium", swing: "both" });
-    const calls = last().sent.filter((m) => m.type === "call_service").map((m) => [m.service, m.service_data]);
+    const calls = last()
+      .sent.filter((m) => m.type === "call_service")
+      .map((m) => [m.service, m.service_data]);
     expect(calls).toEqual([
       ["set_hvac_mode", { hvac_mode: "heat_cool" }],
       ["set_temperature", { temperature: 22 }],
@@ -73,7 +104,11 @@ describe("HaDriver", () => {
     ]);
     expect(out).toMatchObject({ mode: "auto", targetTemp: 22, fan: "medium" });
     await d.send(dev!, { kind: "power", on: false });
-    expect(last().sent.at(-1)).toMatchObject({ domain: "climate", service: "turn_off", target: { entity_id: "climate.ac" } });
+    expect(last().sent.at(-1)).toMatchObject({
+      domain: "climate",
+      service: "turn_off",
+      target: { entity_id: "climate.ac" },
+    });
   });
 
   it("reconnects with exponential backoff capped at 30s, and stops on bad token", async () => {
@@ -85,7 +120,10 @@ describe("HaDriver", () => {
       const n = FakeWS.instances.length;
       last().close();
       let waited = 0;
-      while (FakeWS.instances.length === n) { await vi.advanceTimersByTimeAsync(500); waited += 500; }
+      while (FakeWS.instances.length === n) {
+        await vi.advanceTimersByTimeAsync(500);
+        waited += 500;
+      }
       delays.push(waited);
     }
     expect(delays).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000]);

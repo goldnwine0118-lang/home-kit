@@ -1,6 +1,6 @@
 # Progress
 ## Done
-- Core: types (+Capabilities), pure mergeState, shadow state, registry (get by id), scheduler; drivers mock (150ms latency, feedback)/ha/esp. 12 tests pass (state.test: mergeState, registry.test: the rest).
+- Core: types (+Capabilities, optional sleep), pure mergeState/normalizeState/statesEqual, shadow state, registry (get by id), scheduler; drivers mock (150ms latency, feedback)/ha/esp. 12 tests pass (state.test: mergeState, registry.test: the rest).
 - Setup: CRUD for connections (transport + driverId) and devices (brand preset from core/presets.ts); persisted at localStorage "ac-remote:v1" with versioned migrations (legacy keys migrate to v1).
 - UI: Zustand store (optimistic + 400ms debounced send + rollback), mobile dark Remote (Tailwind). Setup/Schedule still inline-styled.
 - ESPHome firmware (GPIO4 IR out, GPIO14 IR in, api encryption, OTA, daikin example) + docs/LEARN.md for capturing unsupported remotes.

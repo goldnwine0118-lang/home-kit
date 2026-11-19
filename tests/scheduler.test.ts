@@ -11,12 +11,25 @@ function make(rules: Rule[], states: Record<string, DeviceState> = {}) {
   let now = at(22, 0, 5);
   const s = new Scheduler({
     now: () => now,
-    sleep: async (ms) => { sleeps.push(ms); },
-    run: async (id, patch) => { sent.push(`${id}:${JSON.stringify(patch)}`); states[id] = { ...states[id], ...patch }; },
+    sleep: async (ms) => {
+      sleeps.push(ms);
+    },
+    run: async (id, patch) => {
+      sent.push(`${id}:${JSON.stringify(patch)}`);
+      states[id] = { ...states[id], ...patch };
+    },
     current: (id) => states[id],
   });
   s.setRules(rules);
-  return { s, sent, sleeps, states, setNow: (d: Date) => { now = d; } };
+  return {
+    s,
+    sent,
+    sleeps,
+    states,
+    setNow: (d: Date) => {
+      now = d;
+    },
+  };
 }
 const off: Rule = { id: "r1", deviceId: "ac", days: [4], time: "22:00", patch: { on: false } };
 
@@ -54,11 +67,15 @@ describe("Scheduler", () => {
 
   it("runs a scene serially with a 300 ms pause per real send, skipping unchanged devices", async () => {
     const t = make([], { b: { on: false } });
-    const scene: Scene = { id: "s", name: "Night", steps: [
-      { deviceId: "a", patch: { on: false } },
-      { deviceId: "b", patch: { on: false } }, // already off: skipped, no pause
-      { deviceId: "c", patch: { mode: "cool", targetTemp: 26 } },
-    ] };
+    const scene: Scene = {
+      id: "s",
+      name: "Night",
+      steps: [
+        { deviceId: "a", patch: { on: false } },
+        { deviceId: "b", patch: { on: false } }, // already off: skipped, no pause
+        { deviceId: "c", patch: { mode: "cool", targetTemp: 26 } },
+      ],
+    };
     const res = await t.s.runScene(scene);
     expect(res).toEqual({ sent: 2, skipped: 1 });
     expect(t.sent.map((x) => x.split(":")[0])).toEqual(["a", "c"]);

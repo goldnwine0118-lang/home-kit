@@ -28,6 +28,7 @@ export interface DeviceState {
   fan?: "auto" | "low" | "medium" | "high";
   swing?: "off" | "vertical" | "horizontal" | "both";
   eco?: boolean;
+  sleep?: boolean;
   /** Anything not (yet) modelled. */
   raw?: Record<string, unknown>;
 }
@@ -42,6 +43,7 @@ export type Command =
       fan?: DeviceState["fan"];
       swing?: DeviceState["swing"];
       eco?: boolean;
+      sleep?: boolean;
     }
   | { kind: "ir"; code: string }; // raw/named IR code, ESP/Broadlink only
 
@@ -61,6 +63,8 @@ export interface Capabilities {
   fans: NonNullable<DeviceState["fan"]>[];
   swings: NonNullable<DeviceState["swing"]>[];
   eco: boolean;
+  /** Optional: sleep timer/mode support (absent = unsupported). */
+  sleep?: boolean;
   /** true if the device reports its real state back after a command. */
   feedback: boolean;
 }

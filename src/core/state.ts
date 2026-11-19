@@ -27,6 +27,7 @@ export function mergeState(caps: Capabilities, cur: DeviceState, patch: Partial<
   if (patch.fan !== undefined && caps.fans.includes(patch.fan)) next.fan = patch.fan;
   if (patch.swing !== undefined && caps.swings.includes(patch.swing)) next.swing = patch.swing;
   if (patch.eco !== undefined && caps.eco) next.eco = patch.eco;
+  if (patch.sleep !== undefined && caps.sleep) next.sleep = patch.sleep;
   if (patch.targetTemp !== undefined && Number.isFinite(patch.targetTemp)) {
     const { min, max, step } = caps.temp;
     const snapped = min + Math.round((patch.targetTemp - min) / step) * step;
@@ -166,7 +167,7 @@ export class ShadowState {
 export function sanitizePatch(caps: Capabilities, patch: Partial<DeviceState>): Partial<DeviceState> {
   const merged = mergeState(caps, {}, patch);
   const out: Partial<DeviceState> = {};
-  for (const k of ["on", "mode", "targetTemp", "fan", "swing", "eco"] as const) {
+  for (const k of ["on", "mode", "targetTemp", "fan", "swing", "eco", "sleep"] as const) {
     if (patch[k] !== undefined && merged[k] !== undefined) (out as Record<string, unknown>)[k] = merged[k];
   }
   return out;
@@ -180,10 +181,42 @@ export function satisfies(state: DeviceState | undefined, patch: Partial<DeviceS
 
 /** Patch -> driver commands. A mode change already implies power, so no separate power command then. */
 export function patchToCommands(patch: Partial<DeviceState>): Command[] {
-  const { on, mode, targetTemp, fan, swing, eco } = patch;
+  const { on, mode, targetTemp, fan, swing, eco, sleep } = patch;
   const cmds: Command[] = [];
-  const hasClimate = [mode, targetTemp, fan, swing, eco].some((v) => v !== undefined);
+  const hasClimate = [mode, targetTemp, fan, swing, eco, sleep].some((v) => v !== undefined);
   if (on !== undefined && mode === undefined) cmds.push({ kind: "power", on });
-  if (hasClimate) cmds.push({ kind: "climate", mode, targetTemp, fan, swing, eco });
+  if (hasClimate) cmds.push({ kind: "climate", mode, targetTemp, fan, swing, eco, sleep });
   return cmds;
+}
+
+/** A complete, valid starting state for a device with these caps (used when nothing is known yet). */
+export function normalizeState(caps: Capabilities, s: Partial<DeviceState> = {}): DeviceState {
+  const first = <T>(list: readonly T[], prefer: T): T | undefined => (list.includes(prefer) ? prefer : list[0]);
+  const base: DeviceState = {
+    on: false,
+    mode: first(
+      caps.modes.filter((m) => m !== "off"),
+      "cool",
+    ),
+    targetTemp: 24,
+    fan: first(caps.fans, "auto"),
+    swing: first(caps.swings, "off"),
+    eco: false,
+    sleep: false,
+  };
+  const merged = mergeState(caps, base, { ...s, targetTemp: s.targetTemp ?? base.targetTemp });
+  return { ...merged, eco: !!merged.eco, sleep: !!merged.sleep };
+}
+
+/** Same user-visible state? (ignores currentTemp/raw; missing eco/sleep count as false). */
+export function statesEqual(a: DeviceState, b: DeviceState): boolean {
+  return (
+    !!a.on === !!b.on &&
+    a.mode === b.mode &&
+    a.targetTemp === b.targetTemp &&
+    a.fan === b.fan &&
+    a.swing === b.swing &&
+    !!a.eco === !!b.eco &&
+    !!a.sleep === !!b.sleep
+  );
 }

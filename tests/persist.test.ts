@@ -3,7 +3,12 @@ import { STORAGE_KEY, loadPersisted, migrate } from "../src/core/persist";
 
 const mem = (init: Record<string, string> = {}) => {
   const m = new Map(Object.entries(init));
-  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k), m };
+  return {
+    getItem: (k: string) => m.get(k) ?? null,
+    setItem: (k: string, v: string) => void m.set(k, v),
+    removeItem: (k: string) => void m.delete(k),
+    m,
+  };
 };
 
 describe("persist", () => {
@@ -17,10 +22,18 @@ describe("persist", () => {
   });
   it("v1 -> v2 turns schedules into rules with patches and adds empty scenes", () => {
     const p = migrate({
-      version: 1, transports: [], devices: [],
+      version: 1,
+      transports: [],
+      devices: [],
       schedules: [
         { id: "a", deviceId: "d", time: "22:00", enabled: true, command: { kind: "power", on: false } },
-        { id: "b", deviceId: "d", time: "07:30", days: [1], command: { kind: "climate", mode: "cool", targetTemp: 24 } },
+        {
+          id: "b",
+          deviceId: "d",
+          time: "07:30",
+          days: [1],
+          command: { kind: "climate", mode: "cool", targetTemp: 24 },
+        },
         { id: "c", deviceId: "d", time: "08:00", command: { kind: "ir", code: "X" } },
       ],
     });

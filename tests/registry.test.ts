@@ -63,7 +63,11 @@ describe("EspDriver (ESP32 IR bridge)", () => {
     const calls: { url: string; method: string; body?: any }[] = [];
     const fetchImpl = (async (url: string, init?: RequestInit) => {
       calls.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
-      return new Response(JSON.stringify(url.endsWith("/status") ? { power: false, mode: "cool", temp: 25, fan: "auto", swing: "off" } : { ok: true }));
+      return new Response(
+        JSON.stringify(
+          url.endsWith("/status") ? { power: false, mode: "cool", temp: 25, fan: "auto", swing: "off" } : { ok: true },
+        ),
+      );
     }) as typeof fetch;
     const dev: Device = { id: "esp:ac", name: "AC", type: "climate", driver: "esp", nativeId: "ac", brand: "daikin" };
     const drv = new EspDriver({ baseUrl: "http://esp", devices: [dev], fetchImpl });
@@ -76,7 +80,8 @@ describe("EspDriver (ESP32 IR bridge)", () => {
 
     await hub.send("esp:ac", { kind: "climate", mode: "cool", targetTemp: 24 });
     expect(calls.at(-1)).toMatchObject({
-      method: "POST", url: "http://esp/ac",
+      method: "POST",
+      url: "http://esp/ac",
       body: { protocol: "DAIKIN", power: true, mode: "cool", temp: 24, fan: "auto", swing: "off" },
     });
     expect(await drv.getState(dev)).toMatchObject({ on: true, mode: "cool", targetTemp: 24 });
