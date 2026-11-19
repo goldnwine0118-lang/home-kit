@@ -211,4 +211,19 @@ describe("HaDriver", () => {
     await vi.advanceTimersByTimeAsync(1000);
     await assertion;
   });
+
+  it("treats a socket error without a close event as a disconnect (Node WebSocket behaviour)", async () => {
+    vi.useFakeTimers();
+    const d = make();
+    const p = d.connect();
+    const rejected = expect(p).rejects.toThrow();
+    last().onerror?.(); // no onclose follows
+    await rejected;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeWS.instances).toHaveLength(2); // retried after the 1s backoff
+    last().onerror?.();
+    last().close(); // a late duplicate close must not double-schedule
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(FakeWS.instances).toHaveLength(3);
+  });
 });

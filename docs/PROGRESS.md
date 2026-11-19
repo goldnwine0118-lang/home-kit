@@ -3,7 +3,7 @@
 - [~] **F1** Core logic: PARTIAL. All files and 30 unit tests exist and pass, but on this repo's own type model (`Capabilities`/`DeviceState`), not the `AcCaps`/`AcState` model of the pasted files; only their extras were ported (`normalizeState`, `statesEqual`, `sleep`).
 - [x] **F2** UI remote: `store.ts` (Zustand), `Remote.tsx`, App wiring. Checked in Chromium with the mock driver only.
 - [x] **F3** Device manager: `presets.ts`, `DeviceList.tsx`, `Setup.tsx`, persist (`ac-remote:v1`, versioned migrations). Browser-checked CRUD, reload persistence and migration.
-- [x] **F4** Home Assistant adapter: `drivers/ha.ts` (subscribe_entities, services, backoff, discovery dropdown). Tested against a fake WebSocket and a mocked HA in Chromium; NOT run against a real Home Assistant. The pasted `haSubscribe` fix does not apply (no such function here).
+- [x] **F4** Home Assistant adapter: `drivers/ha.ts` (subscribe_entities, services, backoff, discovery dropdown). Tested against a fake WebSocket and a mocked HA in Chromium; NOT run against a real Home Assistant. `npm run ha:smoke` (scripts/ha-smoke.ts) is ready for that; it passes against a throwaway fake HA server, including bad-token and unreachable cases. The pasted `haSubscribe` fix does not apply (no such function here).
 - [x] **F5** ESPHome firmware + learning: `firmware/esphome/ac-bridge.yaml` (your final config) and `docs/LEARN.md`. YAML only parses; never compiled or flashed.
 - [x] **F6** Standalone ESP32 bridge (optional): `firmware/esp32/main.cpp` (IRac) + `drivers/esp.ts`. `main.cpp` never compiled or flashed; driver tested against a fake fetch.
 - [x] **F7** Scheduler & scenes: `scheduler.ts`, `Schedule.tsx`, 4 scheduler tests, schema v2.

@@ -201,9 +201,7 @@ export class HaDriver implements Driver {
     }
     this.ws = ws;
     ws.onmessage = (ev) => this.onMessage(ws, JSON.parse(String(ev.data)));
-    ws.onerror = () => {
-      /* onclose follows */
-    };
+    ws.onerror = () => this.onClosed(ws); // Node's WebSocket emits error WITHOUT a following close; onClosed ignores the duplicate
     ws.onclose = () => this.onClosed(ws);
   }
 
