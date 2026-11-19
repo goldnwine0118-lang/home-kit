@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HaDriver } from "../src/drivers/ha";
+import { HaDriver, capsFromEntity, toWsUrl } from "../src/drivers/ha";
 
 class FakeWS {
   static instances: FakeWS[] = [];
+  static silent = false; // when true, call_service gets no reply (to test timeouts)
   readyState = 1;
   sent: any[] = [];
   onmessage?: (e: { data: string }) => void;
@@ -14,8 +15,34 @@ class FakeWS {
   send(d: string) {
     const m = JSON.parse(d);
     this.sent.push(m);
-    if (m.type === "call_service")
-      queueMicrotask(() => this.recv({ id: m.id, type: "result", success: true, result: null }));
+    if ((m.type === "call_service" || m.type === "get_states") && !FakeWS.silent)
+      queueMicrotask(() =>
+        this.recv({
+          id: m.id,
+          type: "result",
+          success: true,
+          result:
+            m.type === "get_states"
+              ? [
+                  {
+                    entity_id: "climate.ac",
+                    state: "cool",
+                    attributes: {
+                      friendly_name: "AC",
+                      min_temp: 18,
+                      max_temp: 32,
+                      target_temp_step: 0.5,
+                      hvac_modes: ["off", "cool", "heat_cool", "weird"],
+                      fan_modes: ["Lowest", "3", "turbo"],
+                      swing_modes: ["on", "3d"],
+                      preset_modes: ["none", "Eco"],
+                    },
+                  },
+                  { entity_id: "light.x", state: "on", attributes: {} },
+                ]
+              : null,
+        }),
+      );
   }
   close() {
     this.onclose?.();
@@ -133,5 +160,55 @@ describe("HaDriver", () => {
     last().recv({ type: "auth_invalid" });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(FakeWS.instances).toHaveLength(1); // no retry
+  });
+
+  it("normalises the url, and reads capabilities + discovery from entities (unknown values dropped)", async () => {
+    expect(toWsUrl("http://ha.local:8123/")).toBe("ws://ha.local:8123/api/websocket");
+    expect(toWsUrl("https://x.duckdns.org")).toBe("wss://x.duckdns.org/api/websocket");
+    expect(toWsUrl("ha.local:8123")).toBe("ws://ha.local:8123/api/websocket");
+    expect(toWsUrl("ws://ha:8123/api/websocket")).toBe("ws://ha:8123/api/websocket");
+
+    const d = make();
+    const p = d.connect();
+    handshake(last());
+    await p;
+    const [found] = await d.listEntities();
+    expect(found).toMatchObject({ entityId: "climate.ac", name: "AC" });
+    expect(found!.caps).toMatchObject({
+      temp: { min: 18, max: 32, step: 0.5 },
+      modes: ["off", "cool", "auto"], // heat_cool -> auto, "weird" dropped
+      fans: ["low", "medium"], // Lowest, 3 -> low, medium; "turbo" not modelled
+      swings: ["vertical", "both"],
+      eco: true,
+      sleep: false,
+    });
+    expect(capsFromEntity({ entity_id: "climate.x", state: "off", attributes: {} }).modes).toEqual(["off", "cool"]);
+  });
+
+  it("sets eco through preset_mode and reports it back; times out a silent request", async () => {
+    vi.useFakeTimers();
+    const d = make({ requestTimeoutMs: 1000 });
+    const p = d.connect();
+    const subId = handshake(last());
+    await p;
+    last().recv({
+      id: subId,
+      type: "event",
+      event: {
+        a: {
+          "climate.ac": { s: "cool", a: { ...entity.a, preset_modes: ["none", "eco", "sleep"], preset_mode: "none" } },
+        },
+      },
+    });
+    const [dev] = await d.listDevices();
+    const out = await d.send(dev!, { kind: "climate", eco: true });
+    expect(last().sent.at(-1)).toMatchObject({ service: "set_preset_mode", service_data: { preset_mode: "eco" } });
+    expect(out).toMatchObject({ eco: true, sleep: false });
+
+    FakeWS.silent = true;
+    const hung = d.send(dev!, { kind: "power", on: false });
+    const assertion = expect(hung).rejects.toThrow("HA timeout");
+    await vi.advanceTimersByTimeAsync(1000);
+    await assertion;
   });
 });

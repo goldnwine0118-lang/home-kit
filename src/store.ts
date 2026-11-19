@@ -66,6 +66,8 @@ interface AppState {
   runScene(scene: Scene): Promise<void>;
   /** Turns every device off, serially. The UI must confirm before calling. */
   allOff(): Promise<void>;
+  /** Climate entities found on a Home Assistant connection (for picking devices in Setup). */
+  discoverHa(driverId: string): Promise<{ entityId: string; name: string }[]>;
   toast(text: string): void;
   dismissToast(id: number): void;
 }
@@ -289,6 +291,12 @@ export const useStore = create<AppState>((set, get) => {
         name: "All off",
         steps: get().devices.map((d) => ({ deviceId: d.id, patch: { on: false } })),
       });
+    },
+
+    async discoverHa(driverId) {
+      const d = registry?.get(driverId);
+      if (!(d instanceof HaDriver)) throw new Error(`"${driverId}" is not a Home Assistant connection`);
+      return (await d.listEntities()).map(({ entityId, name }) => ({ entityId, name }));
     },
 
     toast(text) {

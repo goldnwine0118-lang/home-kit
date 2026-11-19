@@ -145,6 +145,8 @@ function DeviceForm({ editing, onDone }: { editing?: Device; onDone: () => void 
   const driverId = transports.some((x) => x.id === picked) ? picked : (first?.id ?? "");
   const [nativeId, setNativeId] = useState(editing?.nativeId ?? "");
   const [err, setErr] = useState<string>();
+  const [found, setFound] = useState<{ entityId: string; name: string }[]>();
+  const discoverHa = useStore((s) => s.discoverHa);
   const kind = transports.find((x) => x.id === driverId)?.kind;
   const [heat, setHeat] = useState(!!editing?.heat);
   const preset = PRESETS[brand];
@@ -205,6 +207,34 @@ function DeviceForm({ editing, onDone }: { editing?: Device; onDone: () => void 
           ))}
         </select>
       </label>
+      {kind === "ha" && (
+        <div className="grid gap-2">
+          <button
+            type="button"
+            className={`${btn} bg-slate-800`}
+            onClick={() => {
+              setErr(undefined);
+              discoverHa(driverId).then(setFound, (e) => setErr(e instanceof Error ? e.message : String(e)));
+            }}
+          >
+            Find climate entities
+          </button>
+          {found && !found.length && <p className="text-xs text-slate-400">No climate entities found.</p>}
+          {found?.map((f) => (
+            <button
+              key={f.entityId}
+              type="button"
+              className={`${btn} bg-slate-900 text-left`}
+              onClick={() => {
+                setNativeId(f.entityId);
+                if (!name.trim()) setName(f.name);
+              }}
+            >
+              {f.name} <span className="text-xs text-slate-400">{f.entityId}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <label className={label}>
         Device id on that connection
         <input

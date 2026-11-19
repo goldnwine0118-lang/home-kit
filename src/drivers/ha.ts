@@ -2,6 +2,7 @@ import { loadPersisted } from "../core/persist";
 import {
   Emitter,
   UnsupportedCommandError,
+  type Capabilities,
   type Command,
   type Device,
   type DeviceState,
@@ -10,6 +11,10 @@ import {
 } from "../core/types";
 
 export interface HaConfig {
+  /** Pause between consecutive service calls (IR-backed entities are half-duplex). Default 120. */
+  callGapMs?: number;
+  /** Per-request timeout. Default 10000. */
+  requestTimeoutMs?: number;
   /** e.g. ws://homeassistant.local:8123/api/websocket */
   url: string;
   /** Long-lived access token. */
@@ -19,6 +24,18 @@ export interface HaConfig {
   maxBackoffMs?: number;
   /** Injectable for tests / non-browser runtimes. */
   WebSocketImpl?: typeof WebSocket;
+}
+
+/** Accepts "http://ha:8123", "ha.local:8123", "wss://..." and returns the websocket endpoint. */
+export function toWsUrl(input: string): string {
+  let s = input.trim().replace(/\/+$/, "");
+  if (!/^wss?:\/\//.test(s)) {
+    if (s.startsWith("https://")) s = "wss://" + s.slice(8);
+    else if (s.startsWith("http://")) s = "ws://" + s.slice(7);
+    else s = "ws://" + s;
+  }
+  if (!s.endsWith("/api/websocket")) s += "/api/websocket";
+  return s;
 }
 
 /** Read url/token of the (first, or named) HA connection saved by Setup in localStorage. */
@@ -51,15 +68,54 @@ const HVAC_OUT: Record<Mode, string[]> = {
   fan: ["fan_only", "fan"],
   auto: ["auto", "heat_cool"],
 };
-const FAN_IN: Record<string, Fan> = { auto: "auto", low: "low", medium: "medium", mid: "medium", high: "high" };
-const FAN_OUT: Record<Fan, string[]> = { auto: ["auto"], low: ["low"], medium: ["medium", "mid"], high: ["high"] };
-const SWING_IN: Record<string, Swing> = { off: "off", vertical: "vertical", horizontal: "horizontal", both: "both" };
+// quiet/turbo style levels are not modelled (yet): they map to nothing and are skipped.
+const FAN_IN: Record<string, Fan> = {
+  auto: "auto",
+  low: "low",
+  lowest: "low",
+  min: "low",
+  "1": "low",
+  "2": "low",
+  medium: "medium",
+  mid: "medium",
+  middle: "medium",
+  med: "medium",
+  "3": "medium",
+  high: "high",
+  highest: "high",
+  max: "high",
+  "4": "high",
+  "5": "high",
+};
+const FAN_OUT: Record<Fan, string[]> = {
+  auto: ["auto"],
+  low: ["low", "lowest", "min", "1", "2"],
+  medium: ["medium", "mid", "middle", "med", "3"],
+  high: ["high", "highest", "max", "4", "5"],
+};
+const SWING_IN: Record<string, Swing> = {
+  off: "off",
+  on: "vertical",
+  vertical: "vertical",
+  v: "vertical",
+  horizontal: "horizontal",
+  h: "horizontal",
+  both: "both",
+  "3d": "both",
+};
 const SWING_OUT: Record<Swing, string[]> = {
   off: ["off"],
-  vertical: ["vertical"],
-  horizontal: ["horizontal"],
-  both: ["both"],
+  vertical: ["vertical", "on", "v"],
+  horizontal: ["horizontal", "h"],
+  both: ["both", "3d"],
 };
+
+/** Presets (eco / sleep) are exclusive in HA: one preset_mode at a time. */
+const PRESET_ECO = /eco/;
+const PRESET_SLEEP = /sleep|night/;
+const PRESET_NONE = /^(none|off|normal)$/;
+const findPreset = (list: unknown, re: RegExp): string | undefined =>
+  Array.isArray(list) ? list.find((p): p is string => typeof p === "string" && re.test(p.toLowerCase())) : undefined;
 
 const lower = (v: unknown) => (typeof v === "string" ? v.toLowerCase() : "");
 
@@ -93,7 +149,10 @@ export class HaDriver implements Driver {
   private emitter = new Emitter();
   private ws?: WebSocket;
   private nextId = 1;
-  private pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+  private pending = new Map<
+    number,
+    { resolve: (v: any) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
+  >();
   private cache = new Map<string, HaEntity>();
   private subId = 0;
   private attempt = 0;
@@ -135,7 +194,7 @@ export class HaDriver implements Driver {
     const WS = this.cfg.WebSocketImpl ?? WebSocket;
     let ws: WebSocket;
     try {
-      ws = new WS(this.cfg.url);
+      ws = new WS(toWsUrl(this.cfg.url));
     } catch (e) {
       this.onClosed(undefined, e instanceof Error ? e : new Error(String(e)));
       return;
@@ -167,7 +226,10 @@ export class HaDriver implements Driver {
   }
 
   private failPending(e: Error) {
-    for (const p of this.pending.values()) p.reject(e);
+    for (const p of this.pending.values()) {
+      clearTimeout(p.timer);
+      p.reject(e);
+    }
     this.pending.clear();
   }
 
@@ -195,6 +257,7 @@ export class HaDriver implements Driver {
       case "result": {
         const p = this.pending.get(msg.id);
         if (!p) break;
+        clearTimeout(p.timer);
         this.pending.delete(msg.id);
         msg.success ? p.resolve(msg.result) : p.reject(new Error(msg.error?.message ?? "HA error"));
         break;
@@ -210,7 +273,11 @@ export class HaDriver implements Driver {
     if (!ws || ws.readyState !== OPEN) return Promise.reject(new Error("HA not connected"));
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error("HA timeout"));
+      }, this.cfg.requestTimeoutMs ?? 10_000);
+      this.pending.set(id, { resolve, reject, timer });
       ws.send(JSON.stringify({ id, ...payload }));
     });
   }
@@ -269,8 +336,18 @@ export class HaDriver implements Driver {
     const e = this.cache.get(entity);
     const attrs = e?.attributes ?? {};
     const applied: Partial<DeviceState> = {};
-    const call = (d: string, service: string, data: Record<string, unknown> = {}) =>
-      this.request({ type: "call_service", domain: d, service, service_data: data, target: { entity_id: entity } });
+    let calls = 0;
+    const call = async (d: string, service: string, data: Record<string, unknown> = {}) => {
+      if (calls++ && (this.cfg.callGapMs ?? 120) > 0)
+        await new Promise((r) => setTimeout(r, this.cfg.callGapMs ?? 120));
+      return this.request({
+        type: "call_service",
+        domain: d,
+        service,
+        service_data: data,
+        target: { entity_id: entity },
+      });
+    };
 
     switch (command.kind) {
       case "power":
@@ -312,6 +389,18 @@ export class HaDriver implements Driver {
             applied.swing = command.swing;
           }
         }
+        if (command.eco !== undefined || command.sleep !== undefined) {
+          const want = command.eco
+            ? findPreset(attrs.preset_modes, PRESET_ECO)
+            : command.sleep
+              ? findPreset(attrs.preset_modes, PRESET_SLEEP)
+              : findPreset(attrs.preset_modes, PRESET_NONE);
+          if (want) {
+            await call("climate", "set_preset_mode", { preset_mode: want });
+            applied.eco = !!command.eco;
+            applied.sleep = !command.eco && !!command.sleep;
+          }
+        }
         break;
       }
       default:
@@ -319,6 +408,18 @@ export class HaDriver implements Driver {
     }
     // Pushed state (subscribe_entities) will follow; until then return what we know + what we applied.
     return { ...(e ? this.toState(e) : {}), ...applied };
+  }
+
+  /** Climate entities currently in HA with the capabilities they report (for the Setup "find" button). */
+  async listEntities(): Promise<{ entityId: string; name: string; caps: Capabilities }[]> {
+    const all = await this.request<HaEntity[]>({ type: "get_states" });
+    return all
+      .filter((e) => e.entity_id.startsWith("climate."))
+      .map((e) => ({
+        entityId: e.entity_id,
+        name: e.attributes.friendly_name ?? e.entity_id,
+        caps: capsFromEntity(e),
+      }));
   }
 
   subscribe(l: (c: StateChange) => void) {
@@ -337,7 +438,47 @@ export class HaDriver implements Driver {
       currentTemp: typeof a.current_temperature === "number" ? a.current_temperature : undefined,
       fan: FAN_IN[lower(a.fan_mode)],
       swing: SWING_IN[lower(a.swing_mode)],
+      ...(Array.isArray(a.preset_modes)
+        ? { eco: PRESET_ECO.test(lower(a.preset_mode)), sleep: PRESET_SLEEP.test(lower(a.preset_mode)) }
+        : {}),
       raw: a,
     };
   }
+}
+
+const uniq = <T>(a: T[]) => [...new Set(a)];
+const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+
+/** What an HA climate entity says it supports, in our Capabilities shape (unknown values dropped). */
+export function capsFromEntity(e: HaEntity): Capabilities {
+  const a = e.attributes;
+  const modes = uniq(
+    strs(a.hvac_modes)
+      .map((h) => HVAC_IN[h.toLowerCase()])
+      .filter((m): m is Mode => !!m),
+  );
+  const fans = uniq(
+    strs(a.fan_modes)
+      .map((f) => FAN_IN[f.toLowerCase()])
+      .filter((f): f is Fan => !!f),
+  );
+  const swings = uniq(
+    strs(a.swing_modes)
+      .map((x) => SWING_IN[x.toLowerCase()])
+      .filter((x): x is Swing => !!x),
+  );
+  const presets = strs(a.preset_modes);
+  return {
+    temp: {
+      min: typeof a.min_temp === "number" ? a.min_temp : 16,
+      max: typeof a.max_temp === "number" ? a.max_temp : 30,
+      step: typeof a.target_temp_step === "number" && a.target_temp_step > 0 ? a.target_temp_step : 1,
+    },
+    modes: modes.length ? modes : ["off", "cool"],
+    fans: fans.length ? fans : ["auto"],
+    swings: swings.length ? swings : ["off"],
+    eco: !!findPreset(presets, PRESET_ECO),
+    sleep: !!findPreset(presets, PRESET_SLEEP),
+    feedback: true,
+  };
 }
