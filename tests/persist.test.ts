@@ -7,13 +7,29 @@ const mem = (init: Record<string, string> = {}) => {
 };
 
 describe("persist", () => {
-  it("migrates legacy keys to v1 and removes them", () => {
+  it("migrates legacy keys through v1 to v2 and removes them", () => {
     const kv = mem({ "ac-remote:config": '{"driver":"esp","baseUrl":"http://x"}', "ac-remote:schedules": "[]" });
     const p = loadPersisted(kv);
     expect(p.transports).toEqual([{ id: "esp", kind: "esp", baseUrl: "http://x" }]);
     expect(p.devices[0]).toMatchObject({ id: "esp:ac", driverId: "esp" });
-    expect(JSON.parse(kv.m.get(STORAGE_KEY)!).version).toBe(1);
+    expect(JSON.parse(kv.m.get(STORAGE_KEY)!).version).toBe(2);
     expect(kv.m.has("ac-remote:config")).toBe(false);
+  });
+  it("v1 -> v2 turns schedules into rules with patches and adds empty scenes", () => {
+    const p = migrate({
+      version: 1, transports: [], devices: [],
+      schedules: [
+        { id: "a", deviceId: "d", time: "22:00", enabled: true, command: { kind: "power", on: false } },
+        { id: "b", deviceId: "d", time: "07:30", days: [1], command: { kind: "climate", mode: "cool", targetTemp: 24 } },
+        { id: "c", deviceId: "d", time: "08:00", command: { kind: "ir", code: "X" } },
+      ],
+    });
+    expect(p.version).toBe(2);
+    expect(p.scenes).toEqual([]);
+    expect(p.rules).toEqual([
+      { id: "a", deviceId: "d", days: [], time: "22:00", patch: { on: false }, enabled: true },
+      { id: "b", deviceId: "d", days: [1], time: "07:30", patch: { mode: "cool", targetTemp: 24 }, enabled: true },
+    ]); // the raw-IR schedule cannot be expressed as a patch and is dropped
   });
   it("ignores future versions and corrupt json", () => {
     expect(migrate({ version: 99, devices: [1] }).devices).toEqual([]);

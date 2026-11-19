@@ -1,86 +1,100 @@
-import { DEFAULT_CAPS } from "../core/state";
+import { DEFAULT_CAPS, mergeState } from "../core/state";
+import { PRESETS, type Preset } from "../core/presets";
 import { Emitter, UnsupportedCommandError, type Command, type Device, type DeviceState, type Driver, type StateChange } from "../core/types";
 
 export interface EspConfig {
   /** e.g. http://ac-bridge.local */
   baseUrl: string;
-  /** ESPHome climate entity ids exposed by the firmware, e.g. ["ac"]. */
-  climateIds?: string[];
+  /** Devices served by this bridge (usually one AC). */
+  devices?: Device[];
+  /** IRremoteESP8266 protocol used when a device's brand preset has none. */
+  protocol?: string;
   fetchImpl?: typeof fetch;
-  /** State poll interval ms (0 = off). */
-  pollMs?: number;
+  timeoutMs?: number;
 }
 
-const MODE_OUT: Record<string, string> = { off: "OFF", cool: "COOL", heat: "HEAT", dry: "DRY", fan: "FAN_ONLY", auto: "AUTO" };
-const MODE_IN: Record<string, DeviceState["mode"]> = { OFF: "off", COOL: "cool", HEAT: "heat", DRY: "dry", FAN_ONLY: "fan", AUTO: "auto" };
-const FAN_OUT: Record<string, string> = { auto: "AUTO", low: "LOW", medium: "MEDIUM", high: "HIGH" };
-
 /**
- * ESP32 bridge running ESPHome (firmware/esphome/ac-bridge.yaml) using its
- * built-in web_server REST API:
- *   GET  /climate/<id>                       -> { state, mode, target_temperature, current_temperature, fan_mode }
- *   POST /climate/<id>/set?mode=..&target_temperature=..&fan_mode=..
- * NOTE: not yet verified against real hardware; see docs/PROGRESS.md.
+ * ESP32 IR bridge (firmware/esp32/main.cpp):
+ *   POST /ac {protocol, power, mode, temp, fan, swing}   GET /status
+ * IR is one-way: feedback is false. "State" here is what we last transmitted
+ * (seeded from the bridge's /status on connect); the app's shadow state is the source of truth for the UI.
  */
 export class EspDriver implements Driver {
   readonly kind = "esp" as const;
-  /** IR transmit only: the AC never confirms what it received. */
   readonly caps = { ...DEFAULT_CAPS, feedback: false };
   private emitter = new Emitter();
-  private timer?: ReturnType<typeof setInterval>;
+  private states = new Map<string, DeviceState>();
   private devices: Device[];
 
   constructor(private cfg: EspConfig) {
-    this.devices = (cfg.climateIds ?? ["ac"]).map((id) => ({
-      id: `esp:${id}`, name: id.toUpperCase(), type: "climate" as const, driver: "esp" as const, nativeId: id,
-    }));
+    this.devices = cfg.devices ?? [{ id: "esp:ac", name: "AC", type: "climate", driver: "esp", nativeId: "ac" }];
   }
 
-  private get f() { return this.cfg.fetchImpl ?? fetch; }
+  /** Bound: calling the global fetch with `this` = the driver throws "Illegal invocation" in browsers. */
+  private get f(): typeof fetch { return this.cfg.fetchImpl ?? globalThis.fetch.bind(globalThis); }
+
+  private async http(path: string, init?: RequestInit): Promise<any> {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), this.cfg.timeoutMs ?? 5000);
+    try {
+      const res = await this.f(this.cfg.baseUrl + path, { ...init, signal: ctl.signal });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(`ESP ${path}: ${body?.error ?? `HTTP ${res.status}`}`);
+      return body;
+    } finally {
+      clearTimeout(t);
+    }
+  }
 
   async connect() {
-    if (this.cfg.pollMs) this.timer = setInterval(() => void this.poll(), this.cfg.pollMs);
+    const s = await this.http("/status"); // throws if the bridge is unreachable
+    const seed = this.fromBridge(s);
+    for (const d of this.devices) this.states.set(d.id, { ...seed });
   }
-  async disconnect() { if (this.timer) clearInterval(this.timer); }
+  async disconnect() {}
   async listDevices() { return [...this.devices]; }
 
+  /** Read = last known (shadow) state; IR has nothing to read back. */
   async getState(device: Device): Promise<DeviceState> {
-    const res = await this.f(`${this.cfg.baseUrl}/climate/${encodeURIComponent(device.nativeId)}`);
-    if (!res.ok) throw new Error(`ESP GET climate/${device.nativeId}: HTTP ${res.status}`);
-    return this.toState(await res.json());
+    return { ...(this.states.get(device.id) ?? {}) };
   }
 
   async send(device: Device, command: Command): Promise<DeviceState> {
-    const q = new URLSearchParams();
-    if (command.kind === "power") q.set("mode", command.on ? "AUTO" : "OFF");
-    else if (command.kind === "climate") {
-      if (command.mode) q.set("mode", MODE_OUT[command.mode]!);
-      if (command.targetTemp !== undefined) q.set("target_temperature", String(command.targetTemp));
-      if (command.fan) q.set("fan_mode", FAN_OUT[command.fan]!);
-    } else throw new UnsupportedCommandError(this.kind, command);
+    const cur = this.states.get(device.id) ?? {};
+    let patch: Partial<DeviceState>;
+    switch (command.kind) {
+      case "power": patch = { on: command.on }; break;
+      case "climate": { const { kind: _k, ...p } = command; patch = p; break; }
+      default: throw new UnsupportedCommandError(this.kind, command);
+    }
+    const next = mergeState(this.caps, cur, patch);
+    // IR frames carry the whole state. Powering on with no usable mode falls back to cool.
+    const mode = next.mode && next.mode !== "off" ? next.mode : "cool";
+    const on = next.on ?? false;
 
-    const res = await this.f(`${this.cfg.baseUrl}/climate/${encodeURIComponent(device.nativeId)}/set?${q}`, { method: "POST" });
-    if (!res.ok) throw new Error(`ESP set climate/${device.nativeId}: HTTP ${res.status}`);
-    return this.getState(device);
+    const protocol = (PRESETS as Record<string, Preset>)[device.brand ?? ""]?.protocol ?? this.cfg.protocol;
+    if (!protocol) throw new Error(`No IR protocol for "${device.name}": pick a brand in Setup`);
+
+    await this.http("/ac", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ protocol, power: on, mode, temp: next.targetTemp ?? 24, fan: next.fan ?? "auto", swing: next.swing ?? "off" }),
+    });
+    const stored: DeviceState = { ...next, on, mode: on ? mode : "off" };
+    this.states.set(device.id, stored);
+    return { ...stored };
   }
 
   subscribe(l: (c: StateChange) => void) { return this.emitter.on(l); }
 
-  private toState(j: any): DeviceState {
-    const mode = MODE_IN[String(j.mode ?? "OFF").toUpperCase()] ?? "off";
+  private fromBridge(s: any): DeviceState {
+    const power = !!s?.power;
     return {
-      on: mode !== "off",
-      mode,
-      targetTemp: j.target_temperature,
-      currentTemp: j.current_temperature,
-      fan: typeof j.fan_mode === "string" ? (j.fan_mode.toLowerCase() as DeviceState["fan"]) : undefined,
-      raw: j,
+      on: power,
+      mode: power ? s.mode : "off",
+      targetTemp: typeof s?.temp === "number" ? s.temp : undefined,
+      fan: s?.fan,
+      swing: s?.swing,
     };
-  }
-
-  private async poll() {
-    for (const d of this.devices) {
-      try { this.emitter.emit({ deviceId: d.id, state: await this.getState(d), at: Date.now() }); } catch { /* retry next tick */ }
-    }
   }
 }

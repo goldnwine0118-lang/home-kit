@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!-- placeholder maskable icon: art kept inside the central safe zone -->
+  <rect width="512" height="512" fill="#0f172a"/>
+  <g transform="translate(76 76) scale(0.7)">
+    <rect x="96" y="150" width="320" height="130" rx="30" fill="#38bdf8"/>
+    <rect x="128" y="250" width="256" height="14" rx="7" fill="#0f172a"/>
+    <path d="M170 330c0 40-20 50-20 80M256 330c0 40-20 50-20 80M342 330c0 40-20 50-20 80" stroke="#7dd3fc" stroke-width="14" stroke-linecap="round" fill="none"/>
+  </g>
+</svg>

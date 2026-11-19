@@ -5,9 +5,15 @@
 - UI: Zustand store (optimistic + 400ms debounced send + rollback), mobile dark Remote (Tailwind). Setup/Schedule still inline-styled.
 - ESPHome firmware (GPIO4 IR out, GPIO14 IR in, api encryption, OTA, daikin example) + docs/LEARN.md for capturing unsupported remotes.
 - HaDriver: subscribe_entities, climate services, mode/fan/swing maps, backoff reconnect (3 tests with a fake WebSocket).
+- ESP32 firmware `firmware/esp32/main.cpp` (IRremoteESP8266 IRac, WiFiManager AP, mDNS ac-bridge, POST /ac, GET /status) + new `EspDriver` for it (no feedback; state = last sent).
+- Scheduler: rules (days/time/patch), 30s tick, catch-up <=5 min, idempotent; scenes run serially with 300 ms gap; persisted schema v2.
+- PWA: manifest, placeholder SVG icons, shell-only service worker, install prompt, offline banner + queued commands.
+- Reliability: Registry write retry 2x, toast on failure, optimistic rollback, sanitizePatch guard, confirm before "All off".
 ## Unverified / open
+- `firmware/esp32/main.cpp` has never been compiled or flashed (PlatformIO toolchain download is blocked in the sandbox); library versions are pinned in platformio.ini from memory.
+- Offline queue only covers UI taps; schedule/scene sends while offline fail with a toast. Icons are SVG only (iOS needs PNG apple-touch-icon).
+- Schedule "last fired" is in memory: a reload within 5 min can refire a slot (harmless unless you changed state manually since).
 - `HaDriver` untested against a real HA (subscribe_entities `entity_ids` filter and diff format from docs only); firmware YAML never compiled; `EspDriver` untested on hardware (ESPHome web_server climate REST + CORS).
 - HA devices must be added by hand (entity id); no discovery UI. Brand presets are approximate, not verified per model.
-- No service worker or icons yet (manifest only).
-- Scheduler only fires while app is open.
+- Scheduler only fires while the app is open (a PWA cannot run in the background).
 - UI smoke-tested in Chromium with the mock driver only (connect, power, temp, mode, add schedule); HA/ESP paths not exercised in the UI.

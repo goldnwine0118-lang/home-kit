@@ -1,13 +1,13 @@
 import { create } from "zustand";
 import { Registry } from "./core/registry";
-import { Scheduler, type Schedule } from "./core/scheduler";
-import { IndexedDbStorage, MemoryStorage, ShadowState, mergeState } from "./core/state";
+import { Scheduler, type Rule, type Scene } from "./core/scheduler";
+import { IndexedDbStorage, MemoryStorage, ShadowState, mergeState, patchToCommands, sanitizePatch } from "./core/state";
+import { PRESETS, type BrandId } from "./core/presets";
+import { loadPersisted, savePersisted, type TransportConfig } from "./core/persist";
 import { MockDriver } from "./drivers/mock";
 import { HaDriver } from "./drivers/ha";
 import { EspDriver } from "./drivers/esp";
-import { PRESETS, type BrandId } from "./core/presets";
-import { loadPersisted, savePersisted, type TransportConfig } from "./core/persist";
-import type { Capabilities, Command, Device, DeviceState, Driver } from "./core/types";
+import type { Capabilities, Device, DeviceState, Driver } from "./core/types";
 
 /** IR must not be spammed: coalesce rapid taps into one send. */
 export const SEND_DEBOUNCE_MS = 400;
@@ -15,7 +15,7 @@ export const SEND_DEBOUNCE_MS = 400;
 export function buildDriver(t: TransportConfig, devices: Device[]): Driver {
   switch (t.kind) {
     case "ha": return new HaDriver({ url: t.url, token: t.token, entityIds: devices.map((d) => d.nativeId) });
-    case "esp": return new EspDriver({ baseUrl: t.baseUrl, climateIds: devices.map((d) => d.nativeId), pollMs: 5000 });
+    case "esp": return new EspDriver({ baseUrl: t.baseUrl, devices });
     default: return new MockDriver(devices);
   }
 }
@@ -24,19 +24,15 @@ let registry: Registry | undefined;
 let scheduler: Scheduler | undefined;
 /** Per device: patch accumulated since the last send, and the debounce timer. */
 const queued = new Map<string, { patch: Partial<DeviceState>; timer: ReturnType<typeof setTimeout> }>();
+/** Devices whose queued patch is waiting for the network to come back. */
+const deferred = new Set<string>();
 /** Last state the backend confirmed; rollback target. */
 const confirmed = new Map<string, DeviceState>();
 const capsCache = new Map<string, Capabilities>();
+let toastSeq = 0;
+let listening = false;
 
-function toCommands(patch: Partial<DeviceState>): Command[] {
-  const { on, ...rest } = patch;
-  const cmds: Command[] = [];
-  const climate = { mode: rest.mode, targetTemp: rest.targetTemp, fan: rest.fan, swing: rest.swing, eco: rest.eco };
-  const hasClimate = Object.values(climate).some((v) => v !== undefined);
-  if (on !== undefined && !(hasClimate && rest.mode !== undefined)) cmds.push({ kind: "power", on });
-  if (hasClimate) cmds.push({ kind: "climate", ...climate });
-  return cmds;
-}
+export interface Toast { id: number; text: string }
 
 interface AppState {
   transports: TransportConfig[];
@@ -45,7 +41,10 @@ interface AppState {
   states: Record<string, DeviceState>;
   pending: Record<string, boolean>;
   error?: string;
-  schedules: Schedule[];
+  rules: Rule[];
+  scenes: Scene[];
+  toasts: Toast[];
+  online: boolean;
   init(): Promise<void>;
   /** CRUD. Each returns an error message, or undefined on success. */
   saveTransport(t: TransportConfig, previousId?: string): string | undefined;
@@ -53,44 +52,67 @@ interface AppState {
   saveDevice(d: Device, previousId?: string): string | undefined;
   removeDevice(id: string): void;
   setActive(id: string): void;
-  /** Optimistic update of the active device; one debounced send; rollback on error. */
+  /** Optimistic update of the active device; one debounced send; rollback + toast on error. */
   send(patch: Partial<DeviceState>): void;
   capsFor(id?: string): Capabilities;
-  saveSchedules(s: Schedule[]): void;
+  saveRules(r: Rule[]): void;
+  saveScenes(s: Scene[]): void;
+  runScene(scene: Scene): Promise<void>;
+  /** Turns every device off, serially. The UI must confirm before calling. */
+  allOff(): Promise<void>;
+  toast(text: string): void;
+  dismissToast(id: number): void;
 }
 
+const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
 export const useStore = create<AppState>((set, get) => {
+  /** Sanitised, retried send that bypasses the UI debounce (schedules, scenes). */
+  const sendPatchNow = async (id: string, patch: Partial<DeviceState>) => {
+    if (!registry) throw new Error("not ready");
+    if (!get().online) throw new Error("offline");
+    for (const cmd of patchToCommands(sanitizePatch(get().capsFor(id), patch))) await registry.send(id, cmd);
+  };
+
   const flush = async (id: string) => {
     const q = queued.get(id);
     if (!q || !registry) return;
+    if (!get().online) { deferred.add(id); return; } // keep the patch; sent when we are back online
+    deferred.delete(id);
     queued.delete(id);
     set((s) => ({ pending: { ...s.pending, [id]: true } }));
     try {
-      for (const cmd of toCommands(q.patch)) await registry.send(id, cmd);
+      await sendPatchNow(id, q.patch);
       const st = registry.shadow.get(id)?.state;
       if (st) confirmed.set(id, st);
       // newer taps arrived while sending: keep their optimistic value
       if (!queued.has(id) && st) set((s) => ({ states: { ...s.states, [id]: st } }));
-      set({ error: undefined });
     } catch (e) {
       const back = confirmed.get(id);
       queued.delete(id);
-      set((s) => ({ states: back ? { ...s.states, [id]: back } : s.states, error: String(e instanceof Error ? e.message : e) }));
+      set((s) => ({ states: back ? { ...s.states, [id]: back } : s.states }));
+      get().toast(`Not sent: ${msg(e)}`);
     } finally {
       set((s) => ({ pending: { ...s.pending, [id]: queued.has(id) } }));
     }
   };
 
+  const persist = () => {
+    const { transports, devices, rules, scenes } = get();
+    savePersisted({ version: 2, transports, devices, rules, scenes });
+  };
+
   let epoch = 0;
   /** Persist current config, then (re)connect everything from it. */
   const persistAndRebuild = async () => {
-    const { transports, devices, schedules } = get();
-    savePersisted({ version: 1, transports, devices, schedules });
+    persist();
+    const { transports, devices, rules } = get();
     const mine = ++epoch;
     await registry?.stop();
     scheduler?.stop();
     queued.forEach((q) => clearTimeout(q.timer));
     queued.clear();
+    deferred.clear();
     confirmed.clear();
     const storage = typeof indexedDB !== "undefined" ? new IndexedDbStorage() : new MemoryStorage();
     const reg = (registry = new Registry(new ShadowState(storage)));
@@ -102,12 +124,9 @@ export const useStore = create<AppState>((set, get) => {
       if (!entry.pending) confirmed.set(id, entry.state);
       set((s) => ({ states: { ...s.states, [id]: entry.state } }));
     });
-    scheduler = new Scheduler(reg, undefined, (sc, e) => set({ error: `Schedule ${sc.id}: ${String(e)}` }));
-    schedules.forEach((sc) => scheduler!.upsert(sc));
     const errors = await reg.start({ discover: false });
     if (mine !== epoch) return; // a newer rebuild superseded this one
     await Promise.all(devices.map((d) => reg.refresh(d.id)));
-    scheduler.start();
     const states: Record<string, DeviceState> = {};
     for (const d of devices) {
       const st = reg.shadow.get(d.id)?.state ?? {};
@@ -116,6 +135,14 @@ export const useStore = create<AppState>((set, get) => {
     }
     const activeId = devices.some((d) => d.id === get().activeId) ? get().activeId : devices[0]?.id;
     set({ states, activeId, error: errors.length ? errors.map((e) => e.message).join("; ") : undefined });
+
+    scheduler = new Scheduler({
+      run: sendPatchNow,
+      current: (id) => registry?.shadow.get(id)?.state,
+      onError: (what, e) => get().toast(`${what}: ${msg(e)}`),
+    });
+    scheduler.setRules(rules);
+    scheduler.start();
   };
 
   const dupDevice = (d: Device, previousId?: string) =>
@@ -126,11 +153,22 @@ export const useStore = create<AppState>((set, get) => {
     devices: [],
     states: {},
     pending: {},
-    schedules: [],
+    rules: [],
+    scenes: [],
+    toasts: [],
+    online: typeof navigator === "undefined" ? true : navigator.onLine,
 
     async init() {
+      if (!listening && typeof window !== "undefined") {
+        listening = true;
+        window.addEventListener("offline", () => set({ online: false }));
+        window.addEventListener("online", () => {
+          set({ online: true });
+          for (const id of [...deferred]) void flush(id); // send what was held back while offline
+        });
+      }
       const p = loadPersisted();
-      set({ transports: p.transports, devices: p.devices, schedules: p.schedules });
+      set({ transports: p.transports, devices: p.devices, rules: p.rules, scenes: p.scenes });
       await persistAndRebuild();
     },
 
@@ -156,14 +194,19 @@ export const useStore = create<AppState>((set, get) => {
       const old = previousId ?? d.id;
       const exists = get().devices.some((x) => x.id === old);
       const devices = exists ? get().devices.map((x) => (x.id === old ? d : x)) : [...get().devices, d];
-      // keep schedules pointing at the device if its id changed
-      const schedules = get().schedules.map((sc) => (sc.deviceId === old ? { ...sc, deviceId: d.id } : sc));
-      set({ devices, schedules, activeId: get().activeId === old ? d.id : get().activeId ?? d.id });
+      // keep rules and scenes pointing at the device if its id changed
+      const rules = get().rules.map((r) => (r.deviceId === old ? { ...r, deviceId: d.id } : r));
+      const scenes = get().scenes.map((sc) => ({ ...sc, steps: sc.steps.map((st) => (st.deviceId === old ? { ...st, deviceId: d.id } : st)) }));
+      set({ devices, rules, scenes, activeId: get().activeId === old ? d.id : get().activeId ?? d.id });
       void persistAndRebuild();
     },
 
     removeDevice(id) {
-      set({ devices: get().devices.filter((d) => d.id !== id), schedules: get().schedules.filter((sc) => sc.deviceId !== id) });
+      set({
+        devices: get().devices.filter((d) => d.id !== id),
+        rules: get().rules.filter((r) => r.deviceId !== id),
+        scenes: get().scenes.map((sc) => ({ ...sc, steps: sc.steps.filter((st) => st.deviceId !== id) })),
+      });
       void persistAndRebuild();
     },
 
@@ -193,12 +236,32 @@ export const useStore = create<AppState>((set, get) => {
       queued.set(id, { patch: merged, timer: setTimeout(() => void flush(id), SEND_DEBOUNCE_MS) });
     },
 
-    saveSchedules(schedules) {
-      set({ schedules });
-      const { transports, devices } = get();
-      savePersisted({ version: 1, transports, devices, schedules });
-      schedules.forEach((s) => scheduler?.upsert(s));
-      scheduler?.list().filter((s) => !schedules.some((x) => x.id === s.id)).forEach((s) => scheduler!.remove(s.id));
+    saveRules(rules) {
+      set({ rules });
+      persist();
+      scheduler?.setRules(rules);
     },
+
+    saveScenes(scenes) {
+      set({ scenes });
+      persist();
+    },
+
+    async runScene(scene) {
+      if (!scheduler) return;
+      const r = await scheduler.runScene(scene);
+      get().toast(`${scene.name}: ${r.sent} sent, ${r.skipped} unchanged/failed`);
+    },
+
+    async allOff() {
+      await get().runScene({ id: "all-off", name: "All off", steps: get().devices.map((d) => ({ deviceId: d.id, patch: { on: false } })) });
+    },
+
+    toast(text) {
+      const id = ++toastSeq;
+      set((s) => ({ toasts: [...s.toasts, { id, text }] }));
+      setTimeout(() => get().dismissToast(id), 5000);
+    },
+    dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
   };
 });

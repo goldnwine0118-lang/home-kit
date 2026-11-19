@@ -17,8 +17,8 @@ export class MockDriver implements Driver {
   readonly kind = "mock" as const;
   private emitter = new Emitter();
   private states = new Map<string, DeviceState>();
-  /** Set to simulate flaky hardware in tests. */
-  failNext = false;
+  /** Make the next N sends throw (simulates flaky hardware). */
+  failTimes = 0;
 
   readonly id = "mock";
   caps: Capabilities = MOCK_CAPS;
@@ -38,8 +38,8 @@ export class MockDriver implements Driver {
 
   async send(device: Device, command: Command) {
     await sleep(this.opts.latencyMs ?? 150);
-    if (this.failNext) {
-      this.failNext = false;
+    if (this.failTimes > 0) {
+      this.failTimes--;
       throw new Error("mock: simulated failure");
     }
     const cur = this.states.get(device.id) ?? {};

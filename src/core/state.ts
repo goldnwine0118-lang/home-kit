@@ -1,4 +1,4 @@
-import type { Capabilities, DeviceState, StateChange } from "./types";
+import type { Capabilities, Command, DeviceState, StateChange } from "./types";
 
 export const DEFAULT_CAPS: Capabilities = {
   temp: { min: 16, max: 30, step: 1 },
@@ -150,4 +150,34 @@ export class ShadowState {
     void this.storage.save(id, e);
     for (const l of this.listeners) l(id, e);
   }
+}
+
+/**
+ * Keep only the keys the caller asked for, but run them through caps:
+ * temp snapped/clamped, unsupported mode/fan/swing/eco dropped. Use for ANY patch
+ * that bypasses the UI (schedules, scenes) so an extreme value can never reach a driver.
+ */
+export function sanitizePatch(caps: Capabilities, patch: Partial<DeviceState>): Partial<DeviceState> {
+  const merged = mergeState(caps, {}, patch);
+  const out: Partial<DeviceState> = {};
+  for (const k of ["on", "mode", "targetTemp", "fan", "swing", "eco"] as const) {
+    if (patch[k] !== undefined && merged[k] !== undefined) (out as Record<string, unknown>)[k] = merged[k];
+  }
+  return out;
+}
+
+/** True when `state` already has every value in `patch` (nothing to send). */
+export function satisfies(state: DeviceState | undefined, patch: Partial<DeviceState>): boolean {
+  if (!state) return false;
+  return (Object.keys(patch) as (keyof DeviceState)[]).every((k) => patch[k] === undefined || state[k] === patch[k]);
+}
+
+/** Patch -> driver commands. A mode change already implies power, so no separate power command then. */
+export function patchToCommands(patch: Partial<DeviceState>): Command[] {
+  const { on, mode, targetTemp, fan, swing, eco } = patch;
+  const cmds: Command[] = [];
+  const hasClimate = [mode, targetTemp, fan, swing, eco].some((v) => v !== undefined);
+  if (on !== undefined && mode === undefined) cmds.push({ kind: "power", on });
+  if (hasClimate) cmds.push({ kind: "climate", mode, targetTemp, fan, swing, eco });
+  return cmds;
 }

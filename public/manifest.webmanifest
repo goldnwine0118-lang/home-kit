@@ -1,2 +1,15 @@
-{ "name": "AC Remote", "short_name": "AC", "start_url": "/", "display": "standalone",
-  "background_color": "#0f172a", "theme_color": "#0f172a", "icons": [] }
+{
+  "name": "AC Remote",
+  "short_name": "AC",
+  "description": "Control your air conditioner",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#020617",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/icons/icon-maskable.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}
