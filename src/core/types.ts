@@ -1,5 +1,5 @@
 /** Which backend owns a device. */
-export type AdapterKind = "ha" | "esp" | "mock";
+export type DriverKind = "ha" | "esp" | "mock";
 
 export type DeviceType = "light" | "switch" | "climate" | "tv" | "fan" | "sensor";
 
@@ -8,7 +8,7 @@ export interface Device {
   id: string;
   name: string;
   type: DeviceType;
-  adapter: AdapterKind;
+  driver: DriverKind;
   /** Adapter-specific handle (HA entity_id, ESP route name, ...). */
   nativeId: string;
   room?: string;
@@ -40,3 +40,33 @@ export interface StateChange {
 }
 
 export type Unsubscribe = () => void;
+
+/** Every backend implements this; the UI never talks to a vendor directly. */
+export interface Driver {
+  readonly kind: DriverKind;
+  connect(): Promise<void>;
+  disconnect(): Promise<void>;
+  listDevices(): Promise<Device[]>;
+  getState(device: Device): Promise<DeviceState>;
+  /** Resolves with the state after the command (best effort). */
+  send(device: Device, command: Command): Promise<DeviceState>;
+  /** Push updates from the backend. Drivers without push may poll internally. */
+  subscribe(listener: (change: StateChange) => void): Unsubscribe;
+}
+
+export class UnsupportedCommandError extends Error {
+  constructor(driver: DriverKind, command: Command) {
+    super(`Driver "${driver}" does not support command "${command.kind}"`);
+  }
+}
+
+export class Emitter {
+  private listeners = new Set<(c: StateChange) => void>();
+  on(l: (c: StateChange) => void): Unsubscribe {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  }
+  emit(c: StateChange) {
+    for (const l of this.listeners) l(c);
+  }
+}

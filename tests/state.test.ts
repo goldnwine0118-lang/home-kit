@@ -1,19 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { DeviceHub, MockAdapter, Scheduler, EspAdapter } from "../src";
-import type { Device } from "../src";
+import { Registry, MockDriver, Scheduler, EspDriver } from "../src/index";
+import type { Device } from "../src/index";
 
-const lamp: Device = { id: "mock:lamp", name: "Lamp", type: "light", adapter: "mock", nativeId: "lamp" };
-const ac: Device = { id: "mock:ac", name: "AC", type: "climate", adapter: "mock", nativeId: "ac" };
+const lamp: Device = { id: "mock:lamp", name: "Lamp", type: "light", driver: "mock", nativeId: "lamp" };
+const ac: Device = { id: "mock:ac", name: "AC", type: "climate", driver: "mock", nativeId: "ac" };
 
 async function setup() {
-  const mock = new MockAdapter([lamp, ac]);
-  const hub = new DeviceHub();
+  const mock = new MockDriver([lamp, ac]);
+  const hub = new Registry();
   hub.register(mock);
   await hub.start();
   return { mock, hub };
 }
 
-describe("DeviceHub", () => {
+describe("Registry", () => {
   it("routes commands and confirms shadow state", async () => {
     const { hub } = await setup();
     await hub.send(lamp.id, { kind: "power", on: true });
@@ -61,22 +61,19 @@ describe("Scheduler", () => {
   });
 });
 
-describe("EspAdapter", () => {
-  it("maps REST responses", async () => {
+describe("EspDriver", () => {
+  it("talks ESPHome web_server REST", async () => {
     const calls: string[] = [];
     const fetchImpl = (async (url: string, init?: RequestInit) => {
       calls.push(`${init?.method ?? "GET"} ${url}`);
-      const body = url.endsWith("/devices")
-        ? [{ id: "tv", name: "TV", type: "tv" }]
-        : { on: true };
-      return new Response(JSON.stringify(body));
+      return new Response(JSON.stringify({ mode: "COOL", target_temperature: 24, fan_mode: "AUTO" }));
     }) as typeof fetch;
-    const esp = new EspAdapter({ baseUrl: "http://esp", fetchImpl });
-    const hub = new DeviceHub();
-    hub.register(esp);
+    const hub = new Registry();
+    hub.register(new EspDriver({ baseUrl: "http://esp", fetchImpl }));
     await hub.start();
-    expect(hub.list()[0]?.id).toBe("esp:tv");
-    await hub.send("esp:tv", { kind: "ir", code: "POWER" });
-    expect(calls).toContain("POST http://esp/devices/tv/command");
+    expect(hub.list()[0]?.id).toBe("esp:ac");
+    const st = await hub.send("esp:ac", { kind: "climate", mode: "cool", targetTemp: 24 });
+    expect(calls[0]).toBe("POST http://esp/climate/ac/set?mode=COOL&target_temperature=24");
+    expect(st).toMatchObject({ mode: "cool", targetTemp: 24, on: true });
   });
 });

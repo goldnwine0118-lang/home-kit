@@ -1,5 +1,5 @@
 import type { Command } from "../core/types";
-import type { DeviceHub } from "../core/DeviceHub";
+import type { Registry } from "./registry";
 
 export interface Schedule {
   id: string;
@@ -25,7 +25,7 @@ export class Scheduler {
   private timer?: ReturnType<typeof setInterval>;
 
   constructor(
-    private hub: DeviceHub,
+    private hub: Registry,
     private clock: Clock = { now: () => new Date() },
     private onError: (s: Schedule, e: unknown) => void = () => {},
   ) {}

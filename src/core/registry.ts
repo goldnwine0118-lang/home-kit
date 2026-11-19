@@ -1,6 +1,6 @@
-import type { Adapter } from "../adapters/Adapter";
-import type { AdapterKind, Command, Device, DeviceState } from "./types";
-import { ShadowState } from "../state/ShadowState";
+import type { Driver } from "./types";
+import type { DriverKind, Command, Device, DeviceState } from "./types";
+import { ShadowState } from "./state";
 
 /** Command -> optimistic shadow patch, so the UI reacts before the backend answers. */
 function predict(command: Command): Partial<DeviceState> {
@@ -18,22 +18,22 @@ function predict(command: Command): Partial<DeviceState> {
   }
 }
 
-/** The single entry point the PWA talks to. Routes by device.adapter. */
-export class DeviceHub {
-  private adapters = new Map<AdapterKind, Adapter>();
+/** The single entry point the PWA talks to. Routes by device.driver. */
+export class Registry {
+  private drivers = new Map<DriverKind, Driver>();
   private devices = new Map<string, Device>();
 
   constructor(public readonly shadow = new ShadowState()) {}
 
-  register(adapter: Adapter) {
-    this.adapters.set(adapter.kind, adapter);
-    adapter.subscribe((c) => this.shadow.ingest(c));
+  register(driver: Driver) {
+    this.drivers.set(driver.kind, driver);
+    driver.subscribe((c) => this.shadow.ingest(c));
   }
 
   async start() {
     await this.shadow.hydrate();
     await Promise.all(
-      [...this.adapters.values()].map(async (a) => {
+      [...this.drivers.values()].map(async (a) => {
         await a.connect();
         for (const d of await a.listDevices()) this.devices.set(d.id, d);
       }),
@@ -41,7 +41,7 @@ export class DeviceHub {
   }
 
   async stop() {
-    await Promise.all([...this.adapters.values()].map((a) => a.disconnect()));
+    await Promise.all([...this.drivers.values()].map((a) => a.disconnect()));
   }
 
   list() {
@@ -51,12 +51,12 @@ export class DeviceHub {
   async send(deviceId: string, command: Command): Promise<DeviceState> {
     const device = this.devices.get(deviceId);
     if (!device) throw new Error(`Unknown device: ${deviceId}`);
-    const adapter = this.adapters.get(device.adapter);
-    if (!adapter) throw new Error(`No adapter registered for "${device.adapter}"`);
+    const driver = this.drivers.get(device.driver);
+    if (!driver) throw new Error(`No driver registered for "${device.driver}"`);
 
     const rollback = this.shadow.applyOptimistic(deviceId, predict(command));
     try {
-      const state = await adapter.send(device, command);
+      const state = await driver.send(device, command);
       this.shadow.confirm(deviceId, state);
       return state;
     } catch (err) {

@@ -1,4 +1,4 @@
-import { Emitter, type Adapter, UnsupportedCommandError } from "./Adapter";
+import { Emitter, UnsupportedCommandError, type Driver } from "../core/types";
 import type { Command, Device, DeviceState, DeviceType, StateChange } from "../core/types";
 
 export interface HaConfig {
@@ -26,7 +26,7 @@ const DOMAIN_TYPE: Record<string, DeviceType> = {
 };
 
 /** Home Assistant WebSocket API: covers Daikin/Tuya/Midea/LG/Broadlink/ESPHome via HA integrations. */
-export class HaAdapter implements Adapter {
+export class HaDriver implements Driver {
   readonly kind = "ha" as const;
   private ws?: WebSocket;
   private nextId = 1;
@@ -100,7 +100,7 @@ export class HaAdapter implements Adapter {
         id: `ha:${e.entity_id}`,
         name: e.attributes.friendly_name ?? e.entity_id,
         type,
-        adapter: "ha" as const,
+        driver: "ha" as const,
         nativeId: e.entity_id,
       }];
     });

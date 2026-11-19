@@ -1,8 +1,8 @@
-import { Emitter, type Adapter, UnsupportedCommandError } from "./Adapter";
+import { Emitter, UnsupportedCommandError, type Driver } from "../core/types";
 import type { Command, Device, DeviceState, StateChange } from "../core/types";
 
 /** In-memory backend for dev/test; no hardware needed. */
-export class MockAdapter implements Adapter {
+export class MockDriver implements Driver {
   readonly kind = "mock" as const;
   private emitter = new Emitter();
   private states = new Map<string, DeviceState>();
