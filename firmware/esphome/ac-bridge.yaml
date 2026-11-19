@@ -1,68 +1,23 @@
-# ESP32 IR bridge: IR LED on GPIO4 (via transistor), IR receiver module on GPIO14.
-# Exposes the AC as an ESPHome `climate` entity:
-#   - to Home Assistant via the native `api` (HaDriver)
-#   - to the PWA via `web_server` REST: GET /climate/ac, POST /climate/ac/set?... (EspDriver)
-# secrets.yaml needs: wifi_ssid, wifi_password, api_encryption_key, ota_password
-# NOTE: not yet compiled/flashed. Run `esphome config ac-bridge.yaml` first.
-substitutions:
-  name: ac-bridge
-
-esphome:
-  name: ${name}
-
-esp32:
-  board: esp32dev
-
-logger:             # keep DEBUG while capturing codes (docs/LEARN.md)
-  level: DEBUG
-
-wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
-  ap:               # fallback hotspot if wifi is unreachable
-    ssid: "${name}-fallback"
-    password: !secret ota_password
-
-api:
-  encryption:
-    key: !secret api_encryption_key
-
-ota:
-  - platform: esphome
-    password: !secret ota_password
-
-web_server:         # REST used by the PWA's ESP driver. Check CORS from your PWA origin.
-  port: 80
+# ESPHome IR bridge for Home Assistant (HaDriver). secrets.yaml needs: wifi_ssid, wifi_pass, api_key
+# Not used by the PWA's ESP transport: that talks to firmware/esp32 (POST /ac). Not yet compiled/flashed.
+esphome: { name: ac-bridge-1 }
+esp32: { board: esp32dev, framework: { type: arduino } }
+wifi: { ssid: !secret wifi_ssid, password: !secret wifi_pass, ap: {} }
+api: { encryption: { key: !secret api_key } }
+ota: [{ platform: esphome }]
+logger: { level: DEBUG }
 
 remote_transmitter:
   pin: GPIO4
-  carrier_duty_percent: 50%   # 50% is the usual choice for IR LEDs
+  carrier_duty_percent: 50%
 
 remote_receiver:
-  pin:
-    number: GPIO14
-    inverted: true            # receiver modules idle high
-    mode:
-      input: true
-      pullup: true
-  dump: all                   # prints every decoded/raw code to the log
-  tolerance: 25%
-  buffer_size: 2kb            # AC frames are long; the default can truncate them
+  pin: { number: GPIO14, inverted: true, mode: INPUT_PULLUP }
+  dump: all
+  tolerance: 55%
 
 climate:
-  - platform: daikin          # <- EXAMPLE. Swap this line for your brand:
-    #   gree:        platform: gree         (add `model: yan` / yaa / yac / ... if generic does not work)
-    #   lg:          platform: climate_ir_lg
-    #   mitsubishi:  platform: mitsubishi
-    #   coolix:      platform: coolix       (many Midea/Beko/Tadiran-style ACs)
-    # Panasonic/Sharp/Samsung have no built-in platform: try the `heatpumpir` external
-    # component, or learn raw codes yourself (docs/LEARN.md).
-    id: ac
-    name: "AC"
-    # sensor: room_temp         # optional; uncomment with the sensor below
-
-# Optional room temperature from a Home Assistant entity:
-# sensor:
-#   - platform: homeassistant
-#     id: room_temp
-#     entity_id: sensor.room_temperature
+  - platform: daikin
+    name: "AC Kamar Utama"
+# ganti platform sesuai merek: gree (perlu model), climate_ir_lg,
+# mitsubishi, fujitsu_general, hitachi_ac344, coolix, tcl112, whirlpool
