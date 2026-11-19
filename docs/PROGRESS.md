@@ -1,9 +1,14 @@
 # Progress
-## Plan status (F-ids from docs/PLAN.md)
-- [~] **F1** Core + drivers + tests: PARTIAL. Code and 30 unit tests done (Registry, state, scheduler, persist, mock/HA/ESP drivers against fakes); `HaDriver`/`EspDriver` never run against real Home Assistant or hardware (see F6).
-- [x] **F3** Firmware: written (`firmware/esp32/main.cpp` + `platformio.ini`; `firmware/esphome/ac-bridge.yaml`). Neither has been compiled or flashed; the YAML only parses.
-- [x] **F4** PWA: manifest, placeholder SVG icons, shell-only service worker, install prompt, offline banner + queued commands. Checked in Chromium (offline reload works); iOS needs a PNG icon.
-- [ ] F2, F5, F6 not marked here.
+## Plan status (phases from docs/PLAN.md)
+- [~] **F1** Core logic: PARTIAL. All files and 30 unit tests exist and pass, but on this repo's own type model (`Capabilities`/`DeviceState`), not the `AcCaps`/`AcState` model of the pasted files; only their extras were ported (`normalizeState`, `statesEqual`, `sleep`).
+- [x] **F2** UI remote: `store.ts` (Zustand), `Remote.tsx`, App wiring. Checked in Chromium with the mock driver only.
+- [x] **F3** Device manager: `presets.ts`, `DeviceList.tsx`, `Setup.tsx`, persist (`ac-remote:v1`, versioned migrations). Browser-checked CRUD, reload persistence and migration.
+- [x] **F4** Home Assistant adapter: `drivers/ha.ts` (subscribe_entities, services, backoff, discovery dropdown). Tested against a fake WebSocket and a mocked HA in Chromium; NOT run against a real Home Assistant. The pasted `haSubscribe` fix does not apply (no such function here).
+- [x] **F5** ESPHome firmware + learning: `firmware/esphome/ac-bridge.yaml` (your final config) and `docs/LEARN.md`. YAML only parses; never compiled or flashed.
+- [x] **F6** Standalone ESP32 bridge (optional): `firmware/esp32/main.cpp` (IRac) + `drivers/esp.ts`. `main.cpp` never compiled or flashed; driver tested against a fake fetch.
+- [x] **F7** Scheduler & scenes: `scheduler.ts`, `Schedule.tsx`, 4 scheduler tests, schema v2.
+- [x] **F8** PWA offline: manifest, placeholder SVG icons, shell-only service worker, install prompt, offline banner + queued commands. Offline reload checked in Chromium; iOS needs a PNG icon.
+- [~] **F9** Hardening & build: retry 2x, rollback, toasts, temp guard, all-off confirm, `npm run build` done. Deploy NOT done.
 
 ## Done
 - Core: types (+Capabilities, optional sleep), pure mergeState/normalizeState/statesEqual, shadow state, registry (get by id), scheduler; drivers mock (150ms latency, feedback)/ha/esp. 12 tests pass (state.test: mergeState, registry.test: the rest).
