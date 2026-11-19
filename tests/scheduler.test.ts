@@ -53,6 +53,24 @@ describe("Scheduler", () => {
     expect(t.sent).toHaveLength(1);
   });
 
+  it("fires a slot once even when the state never changes (the fired-slot guard on its own)", async () => {
+    // current() always reports a state that differs from the patch, so only the per-slot guard can stop a resend
+    const sent: string[] = [];
+    const s = new Scheduler({
+      now: () => at(22, 0, 5),
+      sleep: async () => {},
+      run: async (id) => {
+        sent.push(id);
+      },
+      current: () => ({ on: true }),
+    });
+    s.setRules([off]);
+    await s.tick();
+    await s.tick();
+    await s.tick();
+    expect(sent).toEqual(["ac"]);
+  });
+
   it("catches up a slot missed up to 5 minutes ago, not older", async () => {
     const late = make([off], { ac: { on: true } });
     late.setNow(at(22, 4, 50)); // tab was in the background, back 4m50s late

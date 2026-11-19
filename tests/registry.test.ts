@@ -78,15 +78,15 @@ describe("EspDriver (ESP32 IR bridge)", () => {
     expect(calls[0]).toMatchObject({ method: "GET", url: "http://esp/status" }); // seeded from the bridge
     expect(await drv.getState(dev)).toMatchObject({ on: false, mode: "off", targetTemp: 25 });
 
-    await hub.send("esp:ac", { kind: "climate", mode: "cool", targetTemp: 24 });
+    await hub.send("esp:ac", { kind: "climate", mode: "cool", targetTemp: 26 });
     expect(calls.at(-1)).toMatchObject({
       method: "POST",
       url: "http://esp/ac",
-      body: { protocol: "DAIKIN", power: true, mode: "cool", temp: 24, fan: "auto", swing: "off" },
+      body: { protocol: "DAIKIN", power: true, mode: "cool", temp: 26, fan: "auto", swing: "off" },
     });
-    expect(await drv.getState(dev)).toMatchObject({ on: true, mode: "cool", targetTemp: 24 });
+    expect(await drv.getState(dev)).toMatchObject({ on: true, mode: "cool", targetTemp: 26 });
 
     await hub.send("esp:ac", { kind: "power", on: false });
-    expect(calls.at(-1)?.body).toMatchObject({ power: false, mode: "cool", temp: 24 }); // setpoint kept
+    expect(calls.at(-1)?.body).toMatchObject({ power: false, mode: "cool", temp: 26 }); // setpoint kept (26 is not the 24 default)
   });
 });

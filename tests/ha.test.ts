@@ -54,11 +54,13 @@ class FakeWS {
 
 const make = (extra = {}) => {
   FakeWS.instances = [];
+  FakeWS.silent = false; // per-test isolation: a previous test may have left the server silent
   return new HaDriver({
     url: "ws://ha",
     token: "T",
     entityIds: ["climate.ac"],
     WebSocketImpl: FakeWS as any,
+    callGapMs: 0, // no real pause between service calls in tests
     ...extra,
   });
 };
@@ -87,7 +89,10 @@ const entity = {
   },
 };
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  FakeWS.silent = false;
+});
 
 describe("HaDriver", () => {
   it("maps entities, skips unknown values, applies compressed diffs", async () => {

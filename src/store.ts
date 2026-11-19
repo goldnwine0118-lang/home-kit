@@ -174,7 +174,7 @@ export const useStore = create<AppState>((set, get) => {
     rules: [],
     scenes: [],
     toasts: [],
-    online: typeof navigator === "undefined" ? true : navigator.onLine,
+    online: typeof navigator === "undefined" || navigator.onLine !== false,
 
     async init() {
       if (!listening && typeof window !== "undefined") {
