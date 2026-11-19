@@ -119,8 +119,31 @@ const parse = (s: string | null): unknown => {
   }
 };
 
+/** Console-friendly import: `localStorage.setItem("ac-remote:ha", JSON.stringify({url, token}))`, then reload. */
+export const HA_IMPORT_KEY = "ac-remote:ha";
+
+function importHa(p: Persisted, kv: KV): Persisted {
+  const raw = parse(kv.getItem(HA_IMPORT_KEY)) as { url?: unknown; token?: unknown } | undefined;
+  if (!raw) return p;
+  if (typeof raw.url === "string" && typeof raw.token === "string" && raw.url.trim() && raw.token.trim()) {
+    const t: TransportConfig = { id: "ha", kind: "ha", url: raw.url.trim(), token: raw.token.trim() };
+    p = { ...p, transports: [...p.transports.filter((x) => x.id !== "ha"), t] };
+    savePersisted(p, kv);
+  }
+  try {
+    kv.removeItem(HA_IMPORT_KEY); // the token now lives only in ac-remote:v1
+  } catch {
+    /* ignore */
+  }
+  return p;
+}
+
 export function loadPersisted(kv: KV | undefined = safeLocal()): Persisted {
   if (!kv) return emptyState();
+  return importHa(load(kv), kv);
+}
+
+function load(kv: KV): Persisted {
   const current = parse(kv.getItem(STORAGE_KEY));
   if (current) return migrate(current);
   const [config, schedules] = LEGACY_KEYS.map((k) => parse(kv.getItem(k)));

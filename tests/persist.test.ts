@@ -48,4 +48,31 @@ describe("persist", () => {
     expect(migrate({ version: 99, devices: [1] }).devices).toEqual([]);
     expect(loadPersisted(mem({ [STORAGE_KEY]: "{oops" })).devices).toEqual([]);
   });
+  it('imports {url, token} from "ac-remote:ha" as the "ha" connection and removes that key', () => {
+    const kv = mem({
+      [STORAGE_KEY]: JSON.stringify({
+        version: 2,
+        transports: [{ id: "esp", kind: "esp", baseUrl: "http://e" }],
+        devices: [],
+        rules: [],
+        scenes: [],
+      }),
+      "ac-remote:ha": JSON.stringify({ url: "http://homeassistant.local:8123", token: "eyJ" }),
+    });
+    const p = loadPersisted(kv);
+    expect(p.transports).toEqual([
+      { id: "esp", kind: "esp", baseUrl: "http://e" },
+      { id: "ha", kind: "ha", url: "http://homeassistant.local:8123", token: "eyJ" },
+    ]);
+    expect(kv.m.has("ac-remote:ha")).toBe(false);
+    expect(JSON.parse(kv.m.get(STORAGE_KEY)!).transports).toHaveLength(2);
+    // a second import replaces the "ha" connection instead of duplicating it
+    kv.m.set("ac-remote:ha", JSON.stringify({ url: "http://h2", token: "t2" }));
+    expect(loadPersisted(kv).transports.filter((t) => t.id === "ha")).toEqual([
+      { id: "ha", kind: "ha", url: "http://h2", token: "t2" },
+    ]);
+    // junk is discarded, not imported
+    kv.m.set("ac-remote:ha", "{bad");
+    expect(loadPersisted(kv).transports).toHaveLength(2);
+  });
 });

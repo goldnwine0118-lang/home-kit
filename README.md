@@ -12,4 +12,6 @@ PWA (React + TypeScript + Vite) to control an air conditioner through swappable 
 2. In the app: **Setup** → Connections → transport **Home Assistant**, URL such as `http://homeassistant.local:8123`, paste the token → **Add connection**.
 3. Under Devices, pick that connection and press **Find climate entities**.
 
+Prefer the console? On the app's page run `localStorage.setItem('ac-remote:ha', JSON.stringify({url: 'http://homeassistant.local:8123', token: '<your token>'}))` and reload: it is imported as the connection `ha` and that key is removed.
+
 The token is stored only in this browser's localStorage (key `ac-remote:v1`). Never commit it.
