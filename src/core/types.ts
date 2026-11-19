@@ -33,3 +33,7 @@ export interface AcDriver {
 export const DEFAULT_STATE: AcState = {
   power: false, mode: 'cool', tempC: 24, fan: 'auto', swing: 'off',
 };
+
+import { register } from './core/registry';
+import { haDriver } from './drivers/ha';
+register(haDriver);
